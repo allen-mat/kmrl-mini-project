@@ -1,0 +1,25 @@
+# Web
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+pydantic-settings
+
+# Document conversion → Markdown
+docling                 # primary: rich format -> markdown (PDF, DOCX, XLSX...)
+markitdown              # fallback / lightweight converter
+pymupdf                 # fast PDF text + page images
+pytesseract             # OCR (requires system `tesseract`)
+Pillow                  # image handling
+python-docx             # docx fallback
+openpyxl                # xlsx tables
+
+# RAG / embeddings / vector store
+chromadb
+sentence-transformers   # bge-small embeddings, runs locally
+
+# Local LLM client (Ollama HTTP)
+httpx
+
+# Utilities
+python-dateutil

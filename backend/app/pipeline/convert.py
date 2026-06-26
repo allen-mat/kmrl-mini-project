@@ -1,0 +1,108 @@
+"""Normalize heterogeneous file formats into clean Markdown.
+
+Markdown is the common substrate: every downstream step (classify, summarize,
+embed, search) operates only on Markdown, so we write conversion logic once.
+
+CAD/engineering formats are intentionally NOT handled here — see `cad.py`.
+"""
+from pathlib import Path
+
+# Extensions we treat as CAD/engineering assets (catalogue, never convert).
+CAD_EXTENSIONS = {".dwg", ".dxf", ".dgn", ".step", ".stp", ".iges", ".igs"}
+
+# Extensions Docling/MarkItDown handle well.
+TEXT_DOC_EXTENSIONS = {
+    ".pdf", ".docx", ".doc", ".pptx", ".xlsx", ".csv",
+    ".html", ".htm", ".md", ".txt", ".eml", ".msg",
+}
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tiff", ".bmp"}
+
+
+def is_cad(path: Path) -> bool:
+    return path.suffix.lower() in CAD_EXTENSIONS
+
+
+def to_markdown(path: Path) -> str:
+    """Convert a supported file to Markdown text.
+
+    Strategy:
+      - CAD            -> raise (caller should route to cad.catalogue)
+      - PDF/Office/etc -> Docling (rich), MarkItDown as fallback
+      - images         -> OCR (Tesseract, English)
+    """
+    path = Path(path)
+    ext = path.suffix.lower()
+
+    if is_cad(path):
+        raise ValueError(
+            f"{path.name} is a CAD/engineering file — route to cad.catalogue(), "
+            "do not convert to Markdown."
+        )
+
+    if ext in IMAGE_EXTENSIONS:
+        return _ocr_image(path)
+
+    if ext in TEXT_DOC_EXTENSIONS:
+        return _convert_document(path)
+
+    raise ValueError(f"Unsupported format: {ext}")
+
+
+def _convert_document(path: Path) -> str:
+    """Use Docling first; fall back to MarkItDown; then PyMuPDF for PDFs."""
+    try:
+        from docling.document_converter import DocumentConverter
+
+        result = DocumentConverter().convert(str(path))
+        md = result.document.export_to_markdown()
+        if md.strip():
+            return md
+    except Exception:
+        pass  # fall through to alternatives
+
+    try:
+        from markitdown import MarkItDown
+
+        return MarkItDown().convert(str(path)).text_content
+    except Exception:
+        pass
+
+    # Last resort for PDFs: raw text via PyMuPDF (may be empty for scans).
+    if path.suffix.lower() == ".pdf":
+        text = _pdf_text(path)
+        if not text.strip():
+            # Scanned PDF with no text layer -> OCR each page.
+            return _ocr_pdf(path)
+        return text
+
+    raise RuntimeError(f"All converters failed for {path.name}")
+
+
+def _pdf_text(path: Path) -> str:
+    import fitz  # PyMuPDF
+
+    doc = fitz.open(str(path))
+    return "\n\n".join(page.get_text() for page in doc)
+
+
+def _ocr_pdf(path: Path) -> str:
+    import fitz
+    import pytesseract
+    from PIL import Image
+    import io
+
+    doc = fitz.open(str(path))
+    pages_md = []
+    for i, page in enumerate(doc):
+        pix = page.get_pixmap(dpi=200)
+        img = Image.open(io.BytesIO(pix.tobytes("png")))
+        text = pytesseract.image_to_string(img, lang="eng")
+        pages_md.append(f"## Page {i + 1}\n\n{text}")
+    return "\n\n".join(pages_md)
+
+
+def _ocr_image(path: Path) -> str:
+    import pytesseract
+    from PIL import Image
+
+    return pytesseract.image_to_string(Image.open(str(path)), lang="eng")

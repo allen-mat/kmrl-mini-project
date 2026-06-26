@@ -1,0 +1,40 @@
+"""Central configuration. Override any value via environment variables."""
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# project_root/backend/app/config.py -> project_root
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="KMRL_", env_file=".env")
+
+    # Local LLM (Ollama by default). Swap to an MLX server later if desired.
+    llm_base_url: str = "http://localhost:11434"
+    llm_model: str = "qwen2.5:7b-instruct"
+
+    # Embeddings (local, small)
+    embed_model: str = "BAAI/bge-small-en-v1.5"
+
+    # Vector store
+    chroma_dir: str = str(PROJECT_ROOT / "data" / "chroma_db")
+    collection_name: str = "kmrl_docs"
+
+    # Data paths
+    samples_dir: str = str(PROJECT_ROOT / "data" / "samples")
+    archive_dir: str = str(PROJECT_ROOT / "data" / "archive")
+    organized_dir: str = str(PROJECT_ROOT / "data" / "organized")
+
+    # Known KMRL departments / doc types (used by the classifier).
+    # Expand these as you learn the real taxonomy.
+    departments: list[str] = [
+        "Engineering", "Operations", "Maintenance", "Safety",
+        "Finance", "HR", "Procurement", "Legal", "Administration",
+    ]
+    doc_types: list[str] = [
+        "Report", "Circular", "Invoice", "Drawing", "Manual",
+        "Correspondence", "MinutesOfMeeting", "Policy", "Tender",
+    ]
+
+
+settings = Settings()
