@@ -1,18 +1,29 @@
-# Frontend (skeleton)
+# Frontend
 
-React + Vite + Tailwind UI for the KMRL document intelligence backend.
-Kept as a stub for now — we build this out in Week 4 once the pipeline works.
+React + Vite + Tailwind v4 UI for the KMRL document intelligence backend.
+Scaffolded in Week 2; the actual screens get built out in Week 4 once the
+pipeline works.
 
-## Scaffold it when ready
+## Run it
 
 ```bash
 cd frontend
-npm create vite@latest . -- --template react
 npm install
-npm install -D tailwindcss postcss autoprefixer
-npx tailwindcss init -p
 npm run dev          # http://localhost:5173
 ```
+
+The backend runs at `http://localhost:8000` (FastAPI). CORS is already open
+for the Vite dev server (`localhost:5173`).
+
+## Styling
+
+Tailwind v4 is wired in via `@tailwindcss/vite` (no PostCSS config needed).
+The deck's brand palette is available as utilities, defined in `src/index.css`:
+
+- `bg-brand` / `text-brand` — teal `#0e5a54`
+- `bg-brand-dark` — deep teal `#073330`
+- `text-accent` / `bg-accent` — amber `#e09a33`
+- `text-ink`, `bg-paper`
 
 ## Planned screens
 
@@ -21,6 +32,3 @@ npm run dev          # http://localhost:5173
 3. **Archive organizer** — point at a folder, preview the rename/sort plan,
    apply it.
 4. **Document view** — Markdown render + summary + tags side by side.
-
-The backend runs at `http://localhost:8000` (FastAPI). CORS is already open
-for the Vite dev server (`localhost:5173`).
