@@ -13,6 +13,7 @@ pytesseract             # OCR (requires system `tesseract`)
 Pillow                  # image handling
 python-docx             # docx fallback
 openpyxl                # xlsx tables
+ezdxf                   # CAD/DXF title-block + layer extraction (cad.py) — catalogue only, never converted
 
 # RAG / embeddings / vector store
 chromadb
