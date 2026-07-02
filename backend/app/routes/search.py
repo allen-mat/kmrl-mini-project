@@ -1,6 +1,7 @@
 """Semantic search across the indexed archive."""
 from fastapi import APIRouter, Query
 
+from app import store
 from app.pipeline import embed
 
 router = APIRouter(prefix="/search", tags=["search"])
@@ -8,6 +9,39 @@ router = APIRouter(prefix="/search", tags=["search"])
 
 @router.get("")
 def search(q: str = Query(..., description="natural-language query"),
-           k: int = Query(5, ge=1, le=20)):
-    """Return top-k matching chunks with their document metadata."""
-    return {"query": q, "results": embed.search(q, k=k)}
+           k: int = Query(8, ge=1, le=20)):
+    """Top-k matching chunks, grouped per document with its stored record.
+
+    Distance is cosine distance (lower = closer); `score` flips it so the UI
+    can show "higher = better".
+    """
+    hits = embed.search(q, k=k)
+
+    docs: dict[str, dict] = {}
+    for hit in hits:
+        doc_id = hit["metadata"].get("doc_id", "?")
+        entry = docs.setdefault(doc_id, {
+            "doc_id": doc_id,
+            "filename": hit["metadata"].get("filename"),
+            "department": hit["metadata"].get("department"),
+            "doc_type": hit["metadata"].get("doc_type"),
+            "best_score": None,
+            "snippets": [],
+        })
+        score = round(1 - hit["distance"], 4)
+        entry["snippets"].append({
+            "text": hit["text"][:500], "score": score,
+        })
+        if entry["best_score"] is None or score > entry["best_score"]:
+            entry["best_score"] = score
+
+    # attach summaries from the document store where we have them
+    for doc_id, entry in docs.items():
+        record = store.get_document(doc_id)
+        if record:
+            entry["summary"] = record["summary"]
+            entry["subject"] = record["subject"]
+            entry["date"] = record["date"]
+
+    results = sorted(docs.values(), key=lambda d: -(d["best_score"] or 0))
+    return {"query": q, "results": results, "chunks_searched": len(hits)}

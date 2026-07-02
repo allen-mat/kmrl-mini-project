@@ -32,7 +32,8 @@ def main():
 
     folder = Path(args.folder)
     files = [p for p in folder.rglob("*")
-             if p.is_file() and p.name.lower() not in SKIP]
+             if p.is_file() and p.name.lower() not in SKIP
+             and not p.name.startswith(".")]
     if not files:
         print(f"No files found in {folder}")
         return
