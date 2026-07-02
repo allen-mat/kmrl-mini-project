@@ -131,6 +131,15 @@ export default function DocumentsScreen() {
 }
 
 function DocumentDetail({ doc, onBack }) {
+  const [similar, setSimilar] = useState(null);
+
+  useEffect(() => {
+    api
+      .similar(doc.doc_id)
+      .then((r) => setSimilar(r.similar))
+      .catch(() => setSimilar([]));
+  }, [doc.doc_id]);
+
   return (
     <div>
       <button
@@ -200,6 +209,27 @@ function DocumentDetail({ doc, onBack }) {
               {doc.markdown}
             </pre>
           </details>
+        )}
+
+        {similar?.length > 0 && (
+          <div className="mt-5 border-t border-ink/10 pt-4">
+            <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-brand">
+              Related documents
+            </h3>
+            <div className="flex flex-wrap gap-2">
+              {similar.map((s) => (
+                <span
+                  key={s.doc_id}
+                  className="inline-flex items-center gap-2 rounded-lg border border-ink/10 bg-paper px-3 py-1.5 text-xs"
+                >
+                  <span className="font-semibold">{s.filename}</span>
+                  <Badge tone="plain">
+                    {(s.score * 100).toFixed(0)}%
+                  </Badge>
+                </span>
+              ))}
+            </div>
+          </div>
         )}
       </div>
     </div>

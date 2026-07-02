@@ -100,10 +100,28 @@ def index_document(doc_id: str, text: str, metadata: dict) -> int:
     return len(chunks)
 
 
-def search(query: str, k: int = 5) -> list[dict]:
-    """Semantic search. Returns top-k chunks with metadata and distance."""
+def search(query: str, k: int = 5, department: str | None = None,
+           doc_type: str | None = None) -> list[dict]:
+    """Semantic search. Returns top-k chunks with metadata and distance.
+
+    Optional metadata filters narrow the search to one department/type —
+    filtering happens inside Chroma, so k results survive the filter.
+    """
     q_emb = _embedder().encode([query], normalize_embeddings=True).tolist()
-    res = _collection().query(query_embeddings=q_emb, n_results=k)
+
+    clauses = []
+    if department:
+        clauses.append({"department": department})
+    if doc_type:
+        clauses.append({"doc_type": doc_type})
+    where = None
+    if len(clauses) == 1:
+        where = clauses[0]
+    elif clauses:
+        where = {"$and": clauses}
+
+    res = _collection().query(query_embeddings=q_emb, n_results=k,
+                              where=where)
 
     hits = []
     for doc, meta, dist in zip(
@@ -111,3 +129,30 @@ def search(query: str, k: int = 5) -> list[dict]:
     ):
         hits.append({"text": doc, "metadata": meta, "distance": dist})
     return hits
+
+
+def similar_to(doc_id: str, k: int = 4) -> list[dict]:
+    """Documents related to a given one: query by its first chunk's vector,
+    excluding the document itself."""
+    col = _collection()
+    own = col.get(ids=[f"{doc_id}::0"], include=["embeddings"])
+    if own is None or len(own.get("ids", [])) == 0:
+        return []
+    emb = own["embeddings"][0]
+    res = col.query(query_embeddings=[list(emb)], n_results=k + 6,
+                    where={"doc_id": {"$ne": doc_id}})
+
+    seen: dict[str, dict] = {}
+    for meta, dist in zip(res["metadatas"][0], res["distances"][0]):
+        other = meta.get("doc_id")
+        if other and other not in seen:
+            seen[other] = {
+                "doc_id": other,
+                "filename": meta.get("filename"),
+                "department": meta.get("department"),
+                "doc_type": meta.get("doc_type"),
+                "score": round(1 - dist, 4),
+            }
+        if len(seen) >= k:
+            break
+    return list(seen.values())

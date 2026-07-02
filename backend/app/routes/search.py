@@ -9,13 +9,15 @@ router = APIRouter(prefix="/search", tags=["search"])
 
 @router.get("")
 def search(q: str = Query(..., description="natural-language query"),
-           k: int = Query(8, ge=1, le=20)):
+           k: int = Query(8, ge=1, le=20),
+           department: str | None = Query(None),
+           doc_type: str | None = Query(None)):
     """Top-k matching chunks, grouped per document with its stored record.
 
     Distance is cosine distance (lower = closer); `score` flips it so the UI
     can show "higher = better".
     """
-    hits = embed.search(q, k=k)
+    hits = embed.search(q, k=k, department=department, doc_type=doc_type)
 
     docs: dict[str, dict] = {}
     for hit in hits:

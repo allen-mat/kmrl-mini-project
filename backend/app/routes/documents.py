@@ -32,3 +32,12 @@ def get_document(doc_id: str):
     if doc is None:
         raise HTTPException(status_code=404, detail="document not found")
     return doc
+
+
+@router.get("/{doc_id}/similar")
+def similar_documents(doc_id: str, k: int = Query(4, ge=1, le=10)):
+    """Related documents by embedding similarity (excludes the doc itself)."""
+    from app.pipeline import embed
+    if store.get_document(doc_id) is None:
+        raise HTTPException(status_code=404, detail="document not found")
+    return {"doc_id": doc_id, "similar": embed.similar_to(doc_id, k=k)}
