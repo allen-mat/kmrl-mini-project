@@ -1,0 +1,50 @@
+// Thin client for the FastAPI backend.
+const BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+async function request(path, options = {}) {
+  const res = await fetch(`${BASE}${path}`, options);
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    throw new Error(detail.detail || `${res.status} ${res.statusText}`);
+  }
+  return res.json();
+}
+
+export const api = {
+  health: () => request("/health"),
+
+  upload: (file) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request("/upload", { method: "POST", body: form });
+  },
+
+  search: (q, k = 8) =>
+    request(`/search?q=${encodeURIComponent(q)}&k=${k}`),
+
+  documents: (department, docType) => {
+    const params = new URLSearchParams();
+    if (department) params.set("department", department);
+    if (docType) params.set("doc_type", docType);
+    const qs = params.toString();
+    return request(`/documents${qs ? `?${qs}` : ""}`);
+  },
+
+  document: (docId) => request(`/documents/${docId}`),
+
+  stats: () => request("/documents/stats"),
+
+  organizePlan: (folder) =>
+    request("/organize/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder: folder || null }),
+    }),
+
+  organizeApply: (folder) =>
+    request("/organize/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder: folder || null }),
+    }),
+};
