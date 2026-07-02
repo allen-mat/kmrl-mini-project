@@ -1,122 +1,105 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import heroImg from './assets/hero.png'
-import './App.css'
+import { useEffect, useState } from "react";
+import { api } from "./api";
+import SearchScreen from "./screens/SearchScreen";
+import UploadScreen from "./screens/UploadScreen";
+import DocumentsScreen from "./screens/DocumentsScreen";
+import OrganizeScreen from "./screens/OrganizeScreen";
 
-function App() {
-  const [count, setCount] = useState(0)
+const TABS = [
+  { id: "search", label: "Search" },
+  { id: "upload", label: "Upload" },
+  { id: "documents", label: "Documents" },
+  { id: "organize", label: "Organize" },
+];
+
+const initialTab = () => {
+  const h = window.location.hash.replace("#", "");
+  return TABS.some((t) => t.id === h) ? h : "search";
+};
+
+export default function App() {
+  const [tab, setTabState] = useState(initialTab);
+  const [health, setHealth] = useState(null);
+
+  const setTab = (id) => {
+    window.location.hash = id;
+    setTabState(id);
+  };
+
+  useEffect(() => {
+    api.health().then(setHealth).catch(() => setHealth({ status: "down" }));
+  }, []);
+
+  const llmOk = health?.llm_reachable;
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <div className="min-h-screen bg-paper font-sans text-ink">
+      {/* header */}
+      <header className="border-b border-black/10 bg-brand text-white">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-accent">
+              Kochi Metro Rail Limited
+            </div>
+            <h1 className="text-xl font-bold">Document Intelligence</h1>
+          </div>
+          <div className="text-right text-xs">
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium ${
+                health === null
+                  ? "bg-white/10"
+                  : llmOk
+                    ? "bg-white/15 text-white"
+                    : "bg-red-900/60 text-red-100"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  health === null
+                    ? "bg-white/40"
+                    : llmOk
+                      ? "bg-accent"
+                      : "bg-red-400"
+                }`}
+              />
+              {health === null
+                ? "checking…"
+                : llmOk
+                  ? `local LLM ready · ${health.model}`
+                  : health.status === "down"
+                    ? "backend unreachable"
+                    : "LLM not running (ollama serve)"}
+            </div>
+          </div>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+        {/* tabs */}
+        <nav className="mx-auto flex max-w-5xl gap-1 px-6">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`rounded-t-lg px-5 py-2.5 text-sm font-semibold transition-colors ${
+                tab === t.id
+                  ? "bg-paper text-brand"
+                  : "text-white/70 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </nav>
+      </header>
 
-      <div className="ticks"></div>
+      <main className="mx-auto max-w-5xl px-6 py-8">
+        {tab === "search" && <SearchScreen />}
+        {tab === "upload" && <UploadScreen />}
+        {tab === "documents" && <DocumentsScreen />}
+        {tab === "organize" && <OrganizeScreen />}
+      </main>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      <footer className="mx-auto max-w-5xl px-6 pb-6 text-xs text-ink/40">
+        Local-first · nothing leaves this machine · KMRL Mini Project 2026
+      </footer>
+    </div>
+  );
 }
-
-export default App
