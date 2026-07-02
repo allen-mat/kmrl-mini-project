@@ -80,14 +80,52 @@ kmrl-mini-project/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py            # FastAPI entrypoint
-│   │   ├── config.py          # settings (model, paths)
-│   │   ├── routes/            # upload, search, documents
+│   │   ├── config.py          # settings (model, paths, taxonomy)
+│   │   ├── store.py           # SQLite document store (records, stats)
+│   │   ├── routes/            # upload, search, documents, organize
 │   │   └── pipeline/          # convert, classify, summarize, embed, cad, llm
-│   └── scripts/
-│       └── organize_archive.py  # batch rename + sort existing files
-├── frontend/                  # React + Vite (skeleton)
+│   ├── scripts/
+│   │   ├── organize_archive.py     # batch rename + sort (CLI)
+│   │   ├── generate_dataset.py     # synthetic labeled dataset (Week 5)
+│   │   ├── export_finetune_data.py # dataset -> MLX-LM chat format (Week 6)
+│   │   └── evaluate_classifier.py  # baseline/after accuracy + confusion
+│   └── tests/                 # pytest suite (no LLM needed)
+├── frontend/                  # React + Vite + Tailwind — 4 screens:
+│                              #   Search / Upload / Documents / Organize
 └── data/
     ├── samples/               # test docs
     ├── archive/               # raw messy input
-    └── organized/             # auto-sorted output
+    ├── organized/             # auto-sorted output (copies only)
+    ├── dataset/               # synthetic train/test JSONL (generated)
+    └── results/               # evaluation reports (generated)
+```
+
+## API
+
+| Endpoint | What it does |
+|---|---|
+| `POST /upload` | file → convert → classify → summarize → index |
+| `GET /search?q=` | semantic search, grouped per document |
+| `GET /documents` | list processed docs (filter by dept/type) |
+| `GET /documents/{id}` | full record: summary, key points, markdown |
+| `GET /documents/stats` | archive totals by department/type |
+| `POST /organize/plan` | dry-run rename/sort plan for a folder |
+| `POST /organize/apply` | execute the plan (copies, never moves) |
+
+## The fine-tune loop (Weeks 5–6)
+
+```bash
+cd backend
+python scripts/generate_dataset.py --per-class 8   # synthetic labeled corpus
+python scripts/evaluate_classifier.py --label baseline   # "before" number
+python scripts/export_finetune_data.py             # MLX chat-format JSONL
+mlx_lm.lora --model mlx-community/Qwen2.5-7B-Instruct-4bit \
+    --train --data ../data/finetune --iters 600 --batch-size 1 --grad-checkpoint
+python scripts/evaluate_classifier.py --label after_finetune  # "after" number
+```
+
+## Tests
+
+```bash
+cd backend && .venv/bin/python -m pytest tests/ -q
 ```

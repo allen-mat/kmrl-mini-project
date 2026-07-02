@@ -9,6 +9,10 @@ venv/
 data/archive/*
 data/organized/*
 data/samples/*
+data/dataset/*
+data/finetune/*
+data/results/*
+data/documents.db
 !data/**/.gitkeep
 *.gguf
 *.safetensors
@@ -25,3 +29,7 @@ dist/
 
 # OS
 .DS_Store
+
+# claude-flow local cache
+.claude-flow/
+**/.claude-flow/
