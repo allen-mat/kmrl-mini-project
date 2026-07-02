@@ -4,23 +4,31 @@ import { Badge, ErrorBox, Spinner } from "./ui";
 
 export default function UploadScreen() {
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(null); // {done, total, current}
   const [record, setRecord] = useState(null);
+  const [batch, setBatch] = useState([]); // completed records this session
   const [error, setError] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef(null);
 
-  async function handleFile(file) {
-    if (!file) return;
+  async function handleFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return;
     setBusy(true);
     setError(null);
     setRecord(null);
-    try {
-      setRecord(await api.upload(file));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
+    for (let i = 0; i < files.length; i++) {
+      setProgress({ done: i, total: files.length, current: files[i].name });
+      try {
+        const rec = await api.upload(files[i]);
+        setRecord(rec);
+        setBatch((b) => [rec, ...b]);
+      } catch (err) {
+        setError(`${files[i].name}: ${err.message}`);
+      }
     }
+    setProgress(null);
+    setBusy(false);
   }
 
   return (
@@ -40,7 +48,7 @@ export default function UploadScreen() {
         onDrop={(e) => {
           e.preventDefault();
           setDragOver(false);
-          handleFile(e.dataTransfer.files?.[0]);
+          handleFiles(e.dataTransfer.files);
         }}
         onClick={() => inputRef.current?.click()}
         className={`mb-6 cursor-pointer rounded-2xl border-2 border-dashed p-12 text-center transition-colors ${
@@ -52,20 +60,28 @@ export default function UploadScreen() {
         <input
           ref={inputRef}
           type="file"
+          multiple
           hidden
-          onChange={(e) => handleFile(e.target.files?.[0])}
+          onChange={(e) => handleFiles(e.target.files)}
         />
         <div className="mb-1 text-3xl">📄</div>
         <div className="font-semibold">
-          Drop a file here, or click to choose
+          Drop files here, or click to choose
         </div>
         <div className="mt-1 text-xs text-ink/50">
-          PDF · DOCX · XLSX · scans/images · email · DXF/DWG
+          PDF · DOCX · XLSX · scans/images · email · DXF/DWG — multiple files
+          supported
         </div>
       </div>
 
       {busy && (
-        <Spinner label="processing on-device — converting, classifying, summarizing, indexing…" />
+        <Spinner
+          label={
+            progress
+              ? `processing ${progress.current} (${progress.done + 1}/${progress.total}) — converting, classifying, summarizing, indexing…`
+              : "processing on-device…"
+          }
+        />
       )}
       {error && <ErrorBox message={error} />}
 
@@ -118,6 +134,34 @@ export default function UploadScreen() {
             <Badge tone="plain">
               {record.text_entities?.length ?? 0} text annotations
             </Badge>
+          </div>
+        </div>
+      )}
+
+      {batch.length > 1 && (
+        <div className="mt-6">
+          <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-brand">
+            Processed this session
+          </h3>
+          <div className="overflow-hidden rounded-xl border border-ink/10 bg-white">
+            {batch.map((r, i) => (
+              <div
+                key={`${r.doc_id}-${i}`}
+                className="flex items-center justify-between border-b border-ink/5 px-4 py-2.5 text-sm last:border-0"
+              >
+                <span className="truncate font-medium">{r.filename}</span>
+                <span className="flex shrink-0 gap-1.5">
+                  {r.kind === "cad" ? (
+                    <Badge tone="amber">CAD · catalogued</Badge>
+                  ) : (
+                    <>
+                      <Badge>{r.classification.department}</Badge>
+                      <Badge tone="amber">{r.classification.doc_type}</Badge>
+                    </>
+                  )}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       )}

@@ -19,8 +19,15 @@ export const api = {
     return request("/upload", { method: "POST", body: form });
   },
 
-  search: (q, k = 8) =>
-    request(`/search?q=${encodeURIComponent(q)}&k=${k}`),
+  search: (q, { k = 8, department, docType } = {}) => {
+    const params = new URLSearchParams({ q, k });
+    if (department) params.set("department", department);
+    if (docType) params.set("doc_type", docType);
+    return request(`/search?${params}`);
+  },
+
+  similar: (docId, k = 4) =>
+    request(`/documents/${docId}/similar?k=${k}`),
 
   documents: (department, docType) => {
     const params = new URLSearchParams();

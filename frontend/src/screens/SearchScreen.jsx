@@ -1,12 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Badge, ErrorBox, Spinner } from "./ui";
 
 export default function SearchScreen() {
   const [query, setQuery] = useState("");
+  const [dept, setDept] = useState("");
+  const [taxonomy, setTaxonomy] = useState(null);
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    api.documents().then(setTaxonomy).catch(() => {});
+  }, []);
 
   async function runSearch(e) {
     e?.preventDefault();
@@ -14,7 +20,9 @@ export default function SearchScreen() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.search(query.trim());
+      const res = await api.search(query.trim(), {
+        department: dept || undefined,
+      });
       setResults(res);
     } catch (err) {
       setError(err.message);
@@ -38,6 +46,16 @@ export default function SearchScreen() {
           placeholder='e.g. "safety circulars about platform doors"'
           className="flex-1 rounded-lg border border-ink/15 bg-white px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
         />
+        <select
+          value={dept}
+          onChange={(e) => setDept(e.target.value)}
+          className="rounded-lg border border-ink/15 bg-white px-3 py-3 text-sm"
+        >
+          <option value="">All departments</option>
+          {taxonomy?.departments?.map((d) => (
+            <option key={d}>{d}</option>
+          ))}
+        </select>
         <button
           type="submit"
           disabled={loading || !query.trim()}

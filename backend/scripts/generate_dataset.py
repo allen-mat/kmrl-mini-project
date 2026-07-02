@@ -57,13 +57,35 @@ _STYLE_HINTS = [
     "written as a follow-up to an earlier document",
 ]
 
+# Hard-mode constraints: these are what make the dataset worth fine-tuning
+# on. A 100% prompt-only baseline means the docs telegraph their labels; the
+# fixes below remove the giveaways real archives don't have either.
+_HARD_HINTS = [
+    "NEVER name the issuing department anywhere in the text",
+    "the topic should plausibly overlap with the {other} department, but the "
+    "issuing department is still {dept} — make it subtly clear from context "
+    "(kind of approval sought, register used, who signs)",
+    "only a 60-120 word fragment, as if the middle pages of a longer "
+    "document were extracted",
+    "simulate a poor OCR scan: occasional misspelled words, broken line "
+    "breaks, a garbled character or two — still mostly readable",
+    "bury the operative content under routine boilerplate paragraphs",
+]
 
-def generate_one(department: str, doc_type: str, seed: int) -> dict:
+
+def generate_one(department: str, doc_type: str, seed: int,
+                 hard: bool = False) -> dict:
     hint = _STYLE_HINTS[seed % len(_STYLE_HINTS)]
+    extra = ""
+    if hard:
+        other = [d for d in settings.departments if d != department]
+        hard_hint = _HARD_HINTS[seed % len(_HARD_HINTS)].format(
+            other=other[seed % len(other)], dept=department)
+        extra = f"\nHard constraint: {hard_hint}."
     prompt = (
         f"Write a fictional KMRL internal document.\n"
         f"Department: {department}\nDocument type: {doc_type}\n"
-        f"Style: {hint}. Variation seed: {seed}.\n"
+        f"Style: {hint}. Variation seed: {seed}.{extra}\n"
         "Output only the document text."
     )
     text = chat(prompt, system=_GEN_SYSTEM, temperature=0.9)
@@ -77,6 +99,9 @@ def main() -> None:
     ap.add_argument("--test-frac", type=float, default=0.2,
                     help="held-out fraction per class (frozen test set)")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--hard", action="store_true",
+                    help="hard mode: no dept giveaways, cross-dept overlap, "
+                         "fragments, OCR noise (use once baseline is >90%%)")
     args = ap.parse_args()
 
     random.seed(args.seed)
@@ -90,7 +115,7 @@ def main() -> None:
         records = []
         for i in range(args.per_class):
             try:
-                rec = generate_one(dept, dtype, seed=i)
+                rec = generate_one(dept, dtype, seed=i, hard=args.hard)
             except Exception as e:
                 print(f"  ! generation failed ({dept}/{dtype} #{i}): {e}")
                 continue
