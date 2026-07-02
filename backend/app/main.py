@@ -3,9 +3,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routes import search, upload
+from app.routes import documents, organize, search, upload
 
-app = FastAPI(title="KMRL Document Intelligence", version="0.1.0")
+app = FastAPI(title="KMRL Document Intelligence", version="0.2.0")
 
 # Allow the local Vite dev server to call the API.
 app.add_middleware(
@@ -17,6 +17,8 @@ app.add_middleware(
 
 app.include_router(upload.router)
 app.include_router(search.router)
+app.include_router(documents.router)
+app.include_router(organize.router)
 
 
 @app.get("/")
@@ -24,7 +26,9 @@ def root():
     return {
         "name": "KMRL Document Intelligence",
         "model": settings.llm_model,
-        "endpoints": ["/upload", "/search", "/health", "/docs"],
+        "endpoints": ["/upload", "/search", "/documents",
+                      "/organize/plan", "/organize/apply",
+                      "/health", "/docs"],
     }
 
 

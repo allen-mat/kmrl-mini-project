@@ -1,0 +1,103 @@
+"""Unit tests for the non-LLM parts of the pipeline.
+
+Run from backend/:  .venv/bin/python -m pytest tests/ -q
+No Ollama required — LLM-dependent paths are not exercised here.
+"""
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.pipeline import convert, organize  # noqa: E402
+from app.pipeline.embed import _chunk  # noqa: E402
+
+
+# ---------- chunking ----------
+
+def test_chunk_empty():
+    assert _chunk("") == []
+
+
+def test_chunk_short_text_single_chunk():
+    text = "# Title\n\nA short document."
+    chunks = _chunk(text)
+    assert len(chunks) == 1
+    assert "short document" in chunks[0]
+
+
+def test_chunk_splits_on_headings():
+    text = "# A\n\n" + "a " * 400 + "\n\n# B\n\n" + "b " * 400
+    chunks = _chunk(text, size=600)
+    # section B's heading should start a chunk, not be buried mid-chunk
+    assert any(c.lstrip().startswith("# B") for c in chunks)
+
+
+def test_chunk_respects_size_bound():
+    text = "\n\n".join(f"Paragraph {i}. " + "x " * 100 for i in range(30))
+    chunks = _chunk(text, size=1000, overlap=100)
+    assert all(len(c) <= 2000 for c in chunks)  # hard cap is 2*size
+
+
+def test_chunk_covers_all_content():
+    paras = [f"UNIQUE_MARKER_{i}" for i in range(20)]
+    text = "\n\n".join(paras)
+    joined = " ".join(_chunk(text, size=80))
+    for marker in paras:
+        assert marker in joined
+
+
+# ---------- format routing ----------
+
+def test_cad_extensions_detected():
+    for name in ["plan.dwg", "layout.DXF", "model.step", "x.iges"]:
+        assert convert.is_cad(Path(name))
+
+
+def test_office_formats_not_cad():
+    for name in ["report.pdf", "log.docx", "sheet.xlsx", "scan.png"]:
+        assert not convert.is_cad(Path(name))
+
+
+def test_convert_refuses_cad():
+    with pytest.raises(ValueError, match="CAD"):
+        convert.to_markdown(Path("drawing.dwg"))
+
+
+def test_convert_rejects_unknown_extension():
+    with pytest.raises(ValueError, match="Unsupported"):
+        convert.to_markdown(Path("data.xyz123"))
+
+
+# ---------- organizer naming ----------
+
+CLS = {"department": "Engineering", "doc_type": "Report",
+       "date": "2026-03-15", "subject": "Track Section 4 Inspection!"}
+
+
+def test_proposed_name_convention():
+    name = organize.proposed_name(CLS, Path("messy name (2).pdf"))
+    assert name == "2026-03-15_Engineering_Report_track-section-4-inspection.pdf"
+
+
+def test_proposed_name_lowercases_extension():
+    name = organize.proposed_name(CLS, Path("SCAN.PDF"))
+    assert name.endswith(".pdf")
+
+
+def test_proposed_folder_structure():
+    folder = organize.proposed_folder(CLS)
+    assert folder.parts[-3:] == ("Engineering", "Report", "2026")
+
+
+def test_missing_fields_fall_back_safely():
+    name = organize.proposed_name({}, Path("mystery.pdf"))
+    assert "Administration" in name and "Report" in name
+    assert name.endswith(".pdf")
+
+
+def test_slug_strips_special_chars():
+    cls = dict(CLS, subject="Fire & Safety @ Aluva [URGENT]")
+    name = organize.proposed_name(cls, Path("x.pdf"))
+    assert "&" not in name and "@" not in name and "[" not in name

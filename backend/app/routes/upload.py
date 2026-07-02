@@ -1,8 +1,9 @@
 """Upload + process a single document through the full pipeline."""
+import shutil
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, UploadFile, File
+from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from app.pipeline.process import process_file
 
@@ -12,16 +13,16 @@ router = APIRouter(prefix="/upload", tags=["upload"])
 @router.post("")
 async def upload(file: UploadFile = File(...)):
     """Accept a file, run convert→classify→summarize→index, return the record."""
-    suffix = Path(file.filename or "upload").suffix
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(await file.read())
-        tmp_path = Path(tmp.name)
-
-    # Preserve original name for nicer metadata/naming.
-    named = tmp_path.with_name(file.filename or tmp_path.name)
-    tmp_path.rename(named)
-
+    # A private temp DIR per upload: the file keeps its original name (nicer
+    # metadata + correct extension routing) with no cross-upload collisions.
+    tmp_dir = Path(tempfile.mkdtemp(prefix="kmrl_upload_"))
+    safe_name = Path(file.filename or "upload.bin").name  # strip any path
+    named = tmp_dir / safe_name
     try:
+        with named.open("wb") as out:
+            out.write(await file.read())
         return process_file(named)
+    except ValueError as e:  # unsupported format etc. — client error
+        raise HTTPException(status_code=422, detail=str(e))
     finally:
-        named.unlink(missing_ok=True)
+        shutil.rmtree(tmp_dir, ignore_errors=True)

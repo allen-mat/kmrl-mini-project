@@ -7,11 +7,17 @@
 import hashlib
 from pathlib import Path
 
+from app import store
 from app.pipeline import cad, classify, convert, embed, summarize
 
 
 def _doc_id(path: Path) -> str:
-    return hashlib.sha1(str(path.resolve()).encode()).hexdigest()[:16]
+    """Stable id from file *content* so re-uploads of the same doc dedupe."""
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()[:16]
 
 
 def process_file(path: Path) -> dict:
@@ -21,22 +27,26 @@ def process_file(path: Path) -> dict:
 
     if convert.is_cad(path):
         meta = cad.catalogue(path)
-        embed.index_document(doc_id, meta["indexable_text"], {
+        n = embed.index_document(doc_id, meta["indexable_text"], {
             "filename": path.name, "asset_type": "cad_drawing",
+            "department": "Engineering", "doc_type": "Drawing",
         })
+        store.save_cad(doc_id, path.name, meta, n)
         return {"doc_id": doc_id, "kind": "cad", **meta}
 
     markdown = convert.to_markdown(path)
     classification = classify.classify(markdown)
     summary = summarize.summarize(markdown)
 
-    embed.index_document(doc_id, markdown, {
+    n = embed.index_document(doc_id, markdown, {
         "filename": path.name,
         "department": classification["department"],
         "doc_type": classification["doc_type"],
         "date": classification["date"] or "",
         "subject": classification["subject"],
     })
+    store.save_document(doc_id, path.name, classification, summary,
+                        markdown, n)
 
     return {
         "doc_id": doc_id,
@@ -45,4 +55,5 @@ def process_file(path: Path) -> dict:
         "classification": classification,
         "summary": summary,
         "markdown_chars": len(markdown),
+        "chunks_indexed": n,
     }
