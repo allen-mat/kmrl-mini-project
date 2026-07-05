@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from app import store
+from app import auth, store
 from app.config import settings
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -88,8 +88,41 @@ def export_corrections_jsonl():
     )
 
 
+@router.get("/actions")
+def upcoming_actions():
+    """Deadlines and action items extracted across the archive, soonest
+    first (undated ones last) — the 'what needs attention' feed."""
+    import json as _json
+
+    items = []
+    with store._conn() as c:
+        rows = c.execute(
+            "SELECT doc_id, filename, department, entities FROM documents "
+            "WHERE entities IS NOT NULL").fetchall()
+    for r in rows:
+        ent = _json.loads(r["entities"] or "{}")
+        for d in ent.get("deadlines", []):
+            items.append({"doc_id": r["doc_id"], "filename": r["filename"],
+                          "department": r["department"],
+                          "date": d.get("date"), "what": d.get("what")})
+    items.sort(key=lambda i: (i["date"] is None, i["date"] or ""))
+    return {"actions": items}
+
+
+@router.get("/review")
+def review_queue(threshold: float = Query(0.7, ge=0.0, le=1.0)):
+    """Documents a human should check: low classifier confidence and not
+    yet corrected. Feeds the step-through review UI."""
+    docs = [d for d in store.list_documents(limit=1000)
+            if d["kind"] == "document" and not d["corrected"]
+            and (d["confidence"] is None or d["confidence"] < threshold)]
+    docs.sort(key=lambda d: d["confidence"] or 0)
+    return {"threshold": threshold, "queue": docs}
+
+
 @router.patch("/{doc_id}/labels")
-def patch_labels(doc_id: str, patch: LabelPatch):
+def patch_labels(doc_id: str, patch: LabelPatch,
+                 user: dict = auth.Officer):
     """Fix a wrong classification (human-in-the-loop).
 
     Updates the store AND every indexed chunk's metadata, so department /
@@ -117,6 +150,7 @@ def patch_labels(doc_id: str, patch: LabelPatch):
     if patch.doc_type:
         updates["doc_type"] = patch.doc_type
     embed.update_doc_metadata(doc_id, updates)
+    auth.audit(user["username"], "labels_fixed", f"{doc_id}: {updates}")
     return doc
 
 

@@ -29,7 +29,9 @@ CREATE TABLE IF NOT EXISTS documents (
     cad_meta    TEXT,                       -- JSON dict (cad assets)
     chunks      INTEGER DEFAULT 0,
     processed_at TEXT NOT NULL,
-    corrected   INTEGER DEFAULT 0            -- 1 = labels fixed by a human
+    corrected   INTEGER DEFAULT 0,           -- 1 = labels fixed by a human
+    entities    TEXT,                        -- JSON: refs/dates/deadlines/...
+    language    TEXT DEFAULT 'en'            -- 'en' | 'ml' | 'ml+en'
 );
 """
 
@@ -39,30 +41,35 @@ def _conn() -> sqlite3.Connection:
     conn = sqlite3.connect(_DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute(_SCHEMA)
-    try:  # migrate databases created before the corrected column existed
-        conn.execute(
-            "ALTER TABLE documents ADD COLUMN corrected INTEGER DEFAULT 0")
-    except sqlite3.OperationalError:
-        pass
+    for mig in ("ALTER TABLE documents ADD COLUMN corrected INTEGER DEFAULT 0",
+                "ALTER TABLE documents ADD COLUMN entities TEXT",
+                "ALTER TABLE documents ADD COLUMN language TEXT DEFAULT 'en'"):
+        try:  # migrate databases created before these columns existed
+            conn.execute(mig)
+        except sqlite3.OperationalError:
+            pass
     return conn
 
 
 def save_document(doc_id: str, filename: str, classification: dict,
-                  summary: dict, markdown: str, chunks: int) -> None:
+                  summary: dict, markdown: str, chunks: int,
+                  entities: dict | None = None,
+                  language: str = "en") -> None:
     with _conn() as c:
         c.execute(
             """INSERT OR REPLACE INTO documents
                (doc_id, filename, kind, department, doc_type, date, subject,
                 confidence, summary, key_points, markdown, cad_meta, chunks,
-                processed_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                processed_at, entities, language)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (doc_id, filename, "document",
              classification.get("department"), classification.get("doc_type"),
              classification.get("date"), classification.get("subject"),
              classification.get("confidence"),
              summary.get("summary"), json.dumps(summary.get("key_points", [])),
              markdown, None, chunks,
-             datetime.now(timezone.utc).isoformat()),
+             datetime.now(timezone.utc).isoformat(),
+             json.dumps(entities) if entities else None, language),
         )
 
 
@@ -96,6 +103,7 @@ def _row_to_summary(row: sqlite3.Row) -> dict:
         "chunks": row["chunks"],
         "processed_at": row["processed_at"],
         "corrected": bool(row["corrected"]),
+        "language": row["language"] or "en",
     }
 
 
@@ -129,6 +137,7 @@ def get_document(doc_id: str) -> dict | None:
     full["key_points"] = json.loads(row["key_points"] or "[]")
     full["markdown"] = row["markdown"]
     full["cad_meta"] = json.loads(row["cad_meta"] or "null")
+    full["entities"] = json.loads(row["entities"] or "null")
     return full
 
 

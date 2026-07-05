@@ -181,3 +181,81 @@ def test_api_corrections_export_empty_ok():
     r = TestClient(app).get("/documents/corrections/export.jsonl")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("application/jsonl")
+
+
+def test_auth_login_roles_and_guards(enforced_auth):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    # no token -> 401 on guarded routes
+    assert c.get("/documents").status_code == 401
+    # bad creds
+    assert c.post("/auth/login", json={"username": "admin",
+                                       "password": "wrong"}).status_code == 401
+    # viewer can read but not upload or fix labels
+    tok = c.post("/auth/login", json={"username": "viewer",
+                                      "password": "viewer@2026"}).json()["token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    assert c.get("/documents", headers=h).status_code == 200
+    assert c.patch("/documents/x/labels", headers=h,
+                   json={"department": "Finance"}).status_code == 403
+    assert c.get("/auth/audit", headers=h).status_code == 403
+    # admin sees the audit trail (login events land there)
+    atok = c.post("/auth/login", json={"username": "admin",
+                                       "password": "admin@2026"}).json()["token"]
+    r = c.get("/auth/audit", headers={"Authorization": f"Bearer {atok}"})
+    assert r.status_code == 200
+    assert any(e["action"] == "login" for e in r.json()["entries"])
+
+
+def test_auth_token_tamper_rejected(enforced_auth):
+    from app import auth
+    tok = auth.make_token("viewer", "viewer")
+    assert auth.verify_token(tok)["role"] == "viewer"
+    assert auth.verify_token(tok[:-4] + "AAAA") is None
+    assert auth.verify_token("garbage") is None
+
+
+def test_language_detection():
+    from app.pipeline.extract import detect_language
+    assert detect_language("Platform doors inspection weekly.") == "en"
+    assert detect_language("പ്ലാറ്റ്ഫോം വാതിലുകൾ പരിശോധന") == "ml"
+    assert detect_language(
+        "Circular: പ്ലാറ്റ്ഫോം doors പരിശോധന must follow the "
+        "safety manual issued earlier this year") == "ml+en"
+
+
+def test_chatstore_roundtrip(tmp_store):
+    from app import chatstore
+    conv = chatstore.create_conversation("alice", "About platform doors")
+    chatstore.add_message(conv["id"], "user", "what changed?")
+    chatstore.add_message(conv["id"], "assistant", "PSD checks [1]",
+                          sources=[{"n": 1, "doc_id": "abc"}])
+    convs = chatstore.list_conversations("alice")
+    assert convs[0]["messages"] == 2
+    msgs = chatstore.get_messages(conv["id"])
+    assert msgs[1]["sources"][0]["doc_id"] == "abc"
+    assert chatstore.list_conversations("bob") == []
+    assert chatstore.delete_conversation(conv["id"], "bob") is False
+    assert chatstore.delete_conversation(conv["id"], "alice") is True
+
+
+def test_entities_persist_roundtrip(tmp_store):
+    ents = {"reference_numbers": ["KMRL/SAF/2026/017"], "dates": [],
+            "deadlines": [{"date": "2026-08-01", "what": "submit report"}],
+            "amounts": [], "addressed_to": ["Station Controllers"]}
+    tmp_store.save_document("e1", "a.pdf", CLS, SUM, "x", 1,
+                            entities=ents, language="ml+en")
+    doc = tmp_store.get_document("e1")
+    assert doc["entities"]["deadlines"][0]["date"] == "2026-08-01"
+    assert doc["language"] == "ml+en"
+
+
+def test_api_review_and_actions_shapes():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    r = c.get("/documents/review")
+    assert r.status_code == 200 and "queue" in r.json()
+    r = c.get("/documents/actions")
+    assert r.status_code == 200 and "actions" in r.json()

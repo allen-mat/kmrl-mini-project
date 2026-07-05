@@ -8,7 +8,7 @@ import hashlib
 from pathlib import Path
 
 from app import store
-from app.pipeline import cad, classify, convert, embed, summarize
+from app.pipeline import cad, classify, convert, embed, extract, summarize
 
 
 def _doc_id(path: Path) -> str:
@@ -37,6 +37,8 @@ def process_file(path: Path) -> dict:
     markdown = convert.to_markdown(path)
     classification = classify.classify(markdown)
     summary = summarize.summarize(markdown)
+    entities = extract.extract_entities(markdown)
+    language = extract.detect_language(markdown)
 
     n = embed.index_document(doc_id, markdown, {
         "filename": path.name,
@@ -46,7 +48,7 @@ def process_file(path: Path) -> dict:
         "subject": classification["subject"],
     })
     store.save_document(doc_id, path.name, classification, summary,
-                        markdown, n)
+                        markdown, n, entities=entities, language=language)
 
     return {
         "doc_id": doc_id,
@@ -54,6 +56,8 @@ def process_file(path: Path) -> dict:
         "filename": path.name,
         "classification": classification,
         "summary": summary,
+        "entities": entities,
+        "language": language,
         "markdown_chars": len(markdown),
         "chunks_indexed": n,
     }

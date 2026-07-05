@@ -1,22 +1,28 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, setToken } from "./api";
 import SearchScreen from "./screens/SearchScreen";
 import UploadScreen from "./screens/UploadScreen";
 import AskScreen from "./screens/AskScreen";
 import DocumentsScreen from "./screens/DocumentsScreen";
 import InsightsScreen from "./screens/InsightsScreen";
+import LoginScreen from "./screens/LoginScreen";
 import OrganizeScreen from "./screens/OrganizeScreen";
 import SystemScreen from "./screens/SystemScreen";
+
+const ROLE_RANK = { viewer: 0, officer: 1, admin: 2 };
 
 const TABS = [
   { id: "search", label: "Search" },
   { id: "ask", label: "Ask" },
-  { id: "upload", label: "Upload" },
+  { id: "upload", label: "Upload", minRole: "officer" },
   { id: "documents", label: "Documents" },
-  { id: "organize", label: "Organize" },
+  { id: "organize", label: "Organize", minRole: "officer" },
   { id: "insights", label: "Insights" },
   { id: "system", label: "System" },
 ];
+
+const canSee = (tab, user) =>
+  !tab.minRole || (user && ROLE_RANK[user.role] >= ROLE_RANK[tab.minRole]);
 
 const initialTab = () => {
   const h = window.location.hash.replace("#", "");
@@ -33,6 +39,7 @@ export default function App() {
   const [tab, setTabState] = useState(initialTab);
   const [health, setHealth] = useState(null);
   const [theme, setTheme] = useState(initialTheme);
+  const [user, setUser] = useState(undefined); // undefined=checking, null=login
 
   const setTab = (id) => {
     window.location.hash = id;
@@ -41,6 +48,10 @@ export default function App() {
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth({ status: "down" }));
+    api.me().then(setUser).catch(() => setUser(null));
+    const onLogout = () => setUser(null);
+    window.addEventListener("kmrl:logout", onLogout);
+    return () => window.removeEventListener("kmrl:logout", onLogout);
   }, []);
 
   useEffect(() => {
@@ -49,6 +60,18 @@ export default function App() {
   }, [theme]);
 
   const llmOk = health?.llm_reachable;
+
+  if (user === undefined) return null; // checking session
+  if (user === null) {
+    return (
+      <div className="min-h-screen bg-paper px-6 font-sans text-ink">
+        <LoginScreen onLogin={setUser} />
+      </div>
+    );
+  }
+
+  const visibleTabs = TABS.filter((t) => canSee(t, user));
+  const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : "search";
 
   return (
     <div className="min-h-screen bg-paper font-sans text-ink">
@@ -99,12 +122,12 @@ export default function App() {
         </div>
         {/* tabs */}
         <nav className="mx-auto flex max-w-5xl gap-1 px-6">
-          {TABS.map((t) => (
+          {visibleTabs.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
               className={`rounded-t-lg px-5 py-2.5 text-sm font-semibold transition-colors ${
-                tab === t.id
+                activeTab === t.id
                   ? "bg-paper text-brand"
                   : "text-white/70 hover:bg-white/10 hover:text-white"
               }`}
@@ -116,13 +139,13 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-5xl px-6 py-8">
-        {tab === "search" && <SearchScreen />}
-        {tab === "ask" && <AskScreen />}
-        {tab === "upload" && <UploadScreen />}
-        {tab === "documents" && <DocumentsScreen />}
-        {tab === "organize" && <OrganizeScreen />}
-        {tab === "insights" && <InsightsScreen />}
-        {tab === "system" && <SystemScreen />}
+        {activeTab === "search" && <SearchScreen />}
+        {activeTab === "ask" && <AskScreen />}
+        {activeTab === "upload" && <UploadScreen />}
+        {activeTab === "documents" && <DocumentsScreen />}
+        {activeTab === "organize" && <OrganizeScreen />}
+        {activeTab === "insights" && <InsightsScreen />}
+        {activeTab === "system" && <SystemScreen user={user} />}
       </main>
 
       <footer className="mx-auto max-w-5xl px-6 pb-6 text-xs text-ink/40">

@@ -56,6 +56,16 @@ file is never transformed.
 
 ## Getting started
 
+**Demo in one command** (checks the LLM, seeds samples, starts everything):
+
+```bash
+scripts/demo.sh            # then open http://localhost:4173
+# sign in: admin/admin@2026 · officer/officer@2026 · viewer/viewer@2026
+# drop any PDF/DOCX/TXT into data/inbox/ — it ingests itself
+```
+
+Manual setup:
+
 ```bash
 # 1. Local model (option A: Ollama — simplest)
 brew install ollama
@@ -108,6 +118,10 @@ kmrl-mini-project/
 | `POST /upload` | file → convert → classify → summarize → index |
 | `GET /search?q=` | semantic search, grouped per document |
 | `POST /ask` | RAG Q&A: grounded answer with numbered citations |
+| `POST /ask/stream` | same, streamed token-by-token (SSE) |
+| `GET/DELETE /ask/conversations…` | per-user chat threads with history |
+| `POST /auth/login` | role-based login (viewer / officer / admin) |
+| `GET /auth/audit` | who did what, when (admin) |
 | `GET /documents` | list processed docs (filter by dept/type) |
 | `GET /documents/{id}` | full record: summary, key points, markdown |
 | `GET /documents/stats` | totals, monthly timeline, confidence, corrections |
@@ -117,6 +131,8 @@ kmrl-mini-project/
 | `GET /documents/export.csv` | archive inventory as CSV |
 | `GET /documents/{id}/markdown` | normalized Markdown as a download |
 | `GET /documents/{id}/similar` | related documents by embedding |
+| `GET /documents/actions` | deadlines extracted across the archive |
+| `GET /documents/review` | low-confidence docs awaiting human review |
 | `PATCH /documents/{id}/labels` | human label fix (store + index metadata) |
 | `GET /documents/corrections/export.jsonl` | corrections as training-format JSONL |
 | `GET /system` | backend/model/adapter/index — proves local-only |

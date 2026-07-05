@@ -32,6 +32,21 @@ class Settings(BaseSettings):
     samples_dir: str = str(PROJECT_ROOT / "data" / "samples")
     archive_dir: str = str(PROJECT_ROOT / "data" / "archive")
     organized_dir: str = str(PROJECT_ROOT / "data" / "organized")
+    inbox_dir: str = str(PROJECT_ROOT / "data" / "inbox")
+
+    # Auth (local, demo-grade): role-based login backed by SQLite. Tokens are
+    # HMAC-signed with a secret persisted under data/ on first run. Disable
+    # entirely (tests, quick hacking) with KMRL_REQUIRE_AUTH=false.
+    require_auth: bool = True
+    auth_secret: str = ""          # empty -> generated + persisted in data/
+    token_ttl_hours: int = 12
+
+    # Watch data/inbox and auto-process anything dropped there.
+    watch_inbox: bool = True
+
+    # Optional cross-encoder reranker for search/ask retrieval (local model,
+    # ~1 GB download on first use). Empty = disabled, lexical hybrid only.
+    reranker_model: str = ""
 
     # Known KMRL departments / doc types (used by the classifier).
     # Expand these as you learn the real taxonomy.

@@ -1,0 +1,65 @@
+"""Structured entity extraction + language detection for one document.
+
+Pulls the fields office staff actually chase — reference numbers, dates,
+deadlines, amounts, who it's addressed to — into queryable JSON. Runs as one
+extra local-LLM pass during processing. Language detection is pure unicode
+arithmetic (Malayalam block U+0D00–U+0D7F): free, and it makes the bilingual
+reality of a Kerala archive visible in the UI even before a multilingual
+embedder is switched on.
+"""
+from app.pipeline.llm import chat_json
+
+_SYSTEM = (
+    "You extract structured metadata from internal KMRL documents. "
+    "Reply with ONLY a JSON object with these keys:\n"
+    '  "reference_numbers": list of document/file reference codes\n'
+    '  "dates": list of dates mentioned, ISO YYYY-MM-DD where possible\n'
+    '  "deadlines": list of {"date": ISO date or null, "what": short phrase}'
+    " for anything that must happen by a date (submissions, compliance, "
+    "payments, inspections)\n"
+    '  "amounts": list of monetary amounts as written (with currency)\n'
+    '  "addressed_to": list of roles/departments/people the document is '
+    "directed at\n"
+    "Use [] when nothing fits. Never invent values."
+)
+
+_EMPTY = {"reference_numbers": [], "dates": [], "deadlines": [],
+          "amounts": [], "addressed_to": []}
+
+
+def extract_entities(markdown: str) -> dict:
+    """LLM pass -> validated entity dict (never raises, degrades to empty)."""
+    text = markdown[:6000]
+    try:
+        raw = chat_json(f"Document:\n\n{text}\n\nExtract the metadata JSON.",
+                        system=_SYSTEM)
+    except Exception:
+        return dict(_EMPTY)
+
+    out = dict(_EMPTY)
+    for key in out:
+        val = raw.get(key)
+        if isinstance(val, list):
+            if key == "deadlines":
+                out[key] = [
+                    {"date": d.get("date"), "what": str(d.get("what", ""))[:120]}
+                    for d in val if isinstance(d, dict) and d.get("what")
+                ][:10]
+            else:
+                out[key] = [str(v)[:80] for v in val if v][:10]
+    return out
+
+
+def detect_language(text: str) -> str:
+    """'en', 'ml', or 'ml+en' from Malayalam-script character ratio."""
+    sample = text[:4000]
+    letters = [c for c in sample if c.isalpha()]
+    if not letters:
+        return "en"
+    ml = sum(1 for c in letters if "ഀ" <= c <= "ൿ")
+    ratio = ml / len(letters)
+    if ratio > 0.6:
+        return "ml"
+    if ratio > 0.05:
+        return "ml+en"
+    return "en"

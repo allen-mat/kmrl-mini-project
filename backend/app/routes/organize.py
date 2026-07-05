@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app import auth
 from app.config import settings
 from app.pipeline import convert, organize
 from app.pipeline.process import process_file
@@ -85,6 +86,10 @@ def plan(req: OrganizeRequest):
 
 
 @router.post("/apply")
-def apply(req: OrganizeRequest):
+def apply(req: OrganizeRequest, user: dict = auth.Officer):
     """Execute the plan: COPY files into the organized structure."""
-    return _plan_folder(_resolve_folder(req.folder), apply=True)
+    result = _plan_folder(_resolve_folder(req.folder), apply=True)
+    auth.audit(user["username"], "organize_apply",
+               f"{req.folder}: {result['organized']} copied, "
+               f"{result['failed']} failed")
+    return result

@@ -1,11 +1,27 @@
 """FastAPI entrypoint for the KMRL document intelligence backend."""
+import asyncio
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routes import ask, documents, organize, search, system, upload
+from app import auth
+from app.routes import (ask, auth_routes, documents, organize, search,
+                        system, upload)
 
-app = FastAPI(title="KMRL Document Intelligence", version="0.2.0")
+@asynccontextmanager
+async def lifespan(app):
+    task = None
+    if settings.watch_inbox:
+        from app.watcher import watch_inbox
+        task = asyncio.create_task(watch_inbox())
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="KMRL Document Intelligence", version="0.3.0",
+              lifespan=lifespan)
 
 # Allow the local Vite dev server (5173) and preview server (4173) — any
 # localhost port, really; this API is only ever reachable from this machine.
@@ -16,12 +32,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(upload.router)
-app.include_router(search.router)
-app.include_router(ask.router)
-app.include_router(documents.router)
-app.include_router(organize.router)
-app.include_router(system.router)
+app.include_router(auth_routes.router)
+app.include_router(upload.router, dependencies=[auth.Officer])
+app.include_router(search.router, dependencies=[auth.Viewer])
+app.include_router(ask.router, dependencies=[auth.Viewer])
+app.include_router(documents.router, dependencies=[auth.Viewer])
+app.include_router(organize.router, dependencies=[auth.Officer])
+app.include_router(system.router, dependencies=[auth.Viewer])
 
 
 @app.get("/")
