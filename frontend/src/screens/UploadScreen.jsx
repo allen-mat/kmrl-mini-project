@@ -54,7 +54,7 @@ export default function UploadScreen() {
         className={`mb-6 cursor-pointer rounded-2xl border-2 border-dashed p-12 text-center transition-colors ${
           dragOver
             ? "border-brand bg-brand/5"
-            : "border-ink/15 bg-white hover:border-brand/50"
+            : "border-ink/15 bg-surface hover:border-brand/50"
         }`}
       >
         <input
@@ -86,7 +86,7 @@ export default function UploadScreen() {
       {error && <ErrorBox message={error} />}
 
       {record && record.kind === "document" && (
-        <div className="rounded-xl border border-ink/10 bg-white p-6 shadow-sm">
+        <div className="rounded-xl border border-ink/10 bg-surface p-6 shadow-sm">
           <div className="mb-3 flex items-center justify-between">
             <div className="font-semibold">{record.filename}</div>
             <Badge tone="plain">{record.chunks_indexed} chunks indexed</Badge>
@@ -143,7 +143,7 @@ export default function UploadScreen() {
           <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-brand">
             Processed this session
           </h3>
-          <div className="overflow-hidden rounded-xl border border-ink/10 bg-white">
+          <div className="overflow-hidden rounded-xl border border-ink/10 bg-surface">
             {batch.map((r, i) => (
               <div
                 key={`${r.doc_id}-${i}`}

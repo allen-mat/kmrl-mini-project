@@ -73,12 +73,12 @@ export default function SearchScreen() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder='e.g. "safety circulars about platform doors"  (press / to focus)'
-          className="flex-1 rounded-lg border border-ink/15 bg-white px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+          className="flex-1 rounded-lg border border-ink/15 bg-surface px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
         />
         <select
           value={dept}
           onChange={(e) => setDept(e.target.value)}
-          className="rounded-lg border border-ink/15 bg-white px-3 py-3 text-sm"
+          className="rounded-lg border border-ink/15 bg-surface px-3 py-3 text-sm"
         >
           <option value="">All departments</option>
           {taxonomy?.departments?.map((d) => (
@@ -104,7 +104,7 @@ export default function SearchScreen() {
                 setQuery(r);
                 doSearch(r);
               }}
-              className="rounded-full border border-ink/15 bg-white px-3 py-1 text-xs text-ink/70 hover:border-brand hover:text-brand"
+              className="rounded-full border border-ink/15 bg-surface px-3 py-1 text-xs text-ink/70 hover:border-brand hover:text-brand"
             >
               {r}
             </button>
@@ -122,7 +122,7 @@ export default function SearchScreen() {
             {results.chunks_searched} chunks searched
           </div>
           {results.results.length === 0 && (
-            <div className="rounded-lg border border-ink/10 bg-white p-6 text-sm text-ink/60">
+            <div className="rounded-lg border border-ink/10 bg-surface p-6 text-sm text-ink/60">
               Nothing indexed matches. Upload documents first, or try different
               phrasing.
             </div>
@@ -130,7 +130,7 @@ export default function SearchScreen() {
           {results.results.map((doc) => (
             <div
               key={doc.doc_id}
-              className="rounded-xl border border-ink/10 bg-white p-5 shadow-sm"
+              className="rounded-xl border border-ink/10 bg-surface p-5 shadow-sm"
             >
               <div className="mb-1 flex items-center justify-between gap-3">
                 <div className="font-semibold">{doc.filename}</div>

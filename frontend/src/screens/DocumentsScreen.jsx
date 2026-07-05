@@ -63,17 +63,17 @@ export default function DocumentsScreen() {
 
       {stats && stats.total > 0 && (
         <div className="mb-5 grid grid-cols-3 gap-3">
-          <div className="rounded-xl border border-ink/10 bg-white p-4">
+          <div className="rounded-xl border border-ink/10 bg-surface p-4">
             <div className="text-2xl font-bold text-brand">{stats.total}</div>
             <div className="text-xs text-ink/50">documents indexed</div>
           </div>
-          <div className="rounded-xl border border-ink/10 bg-white p-4">
+          <div className="rounded-xl border border-ink/10 bg-surface p-4">
             <div className="text-2xl font-bold text-brand">
               {Object.keys(stats.by_department).length}
             </div>
             <div className="text-xs text-ink/50">departments</div>
           </div>
-          <div className="rounded-xl border border-ink/10 bg-white p-4">
+          <div className="rounded-xl border border-ink/10 bg-surface p-4">
             <div className="text-2xl font-bold text-brand">
               {Object.keys(stats.by_doc_type).length}
             </div>
@@ -112,7 +112,7 @@ export default function DocumentsScreen() {
         <select
           value={dept}
           onChange={(e) => setDept(e.target.value)}
-          className="rounded-lg border border-ink/15 bg-white px-3 py-2 text-sm"
+          className="rounded-lg border border-ink/15 bg-surface px-3 py-2 text-sm"
         >
           <option value="">All departments</option>
           {data?.departments?.map((d) => (
@@ -122,7 +122,7 @@ export default function DocumentsScreen() {
         <select
           value={dtype}
           onChange={(e) => setDtype(e.target.value)}
-          className="rounded-lg border border-ink/15 bg-white px-3 py-2 text-sm"
+          className="rounded-lg border border-ink/15 bg-surface px-3 py-2 text-sm"
         >
           <option value="">All types</option>
           {data?.doc_types?.map((t) => (
@@ -135,7 +135,7 @@ export default function DocumentsScreen() {
       {loading && <Spinner label="loading documents…" />}
 
       {data && !loading && (
-        <div className="overflow-hidden rounded-xl border border-ink/10 bg-white shadow-sm">
+        <div className="overflow-hidden rounded-xl border border-ink/10 bg-surface shadow-sm">
           {data.documents.length === 0 && (
             <div className="p-8 text-center text-sm text-ink/50">
               No documents yet — upload one, or run the organizer on a folder.
@@ -191,7 +191,7 @@ function DocumentDetail({ doc, onBack }) {
       >
         ← All documents
       </button>
-      <div className="rounded-xl border border-ink/10 bg-white p-6 shadow-sm">
+      <div className="rounded-xl border border-ink/10 bg-surface p-6 shadow-sm">
         <h2 className="mb-2 text-xl font-bold">{doc.filename}</h2>
         <div className="mb-4 flex flex-wrap gap-1.5">
           {doc.kind === "cad" ? (

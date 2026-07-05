@@ -3,7 +3,7 @@
 export function Badge({ children, tone = "teal" }) {
   const tones = {
     teal: "bg-brand/10 text-brand",
-    amber: "bg-accent/15 text-[#9a6a1e]",
+    amber: "bg-accent/15 text-amber-800 dark:text-amber-300",
     plain: "bg-ink/5 text-ink/60",
   };
   return (
@@ -17,7 +17,7 @@ export function Badge({ children, tone = "teal" }) {
 
 export function ErrorBox({ message }) {
   return (
-    <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+    <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900">
       {message}
     </div>
   );
