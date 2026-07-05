@@ -111,6 +111,11 @@ kmrl-mini-project/
 | `GET /documents/stats` | archive totals by department/type |
 | `POST /organize/plan` | dry-run rename/sort plan for a folder |
 | `POST /organize/apply` | execute the plan (copies, never moves) |
+| `GET /documents/duplicates` | near-duplicate pairs (embedding cosine) |
+| `GET /documents/export.csv` | archive inventory as CSV |
+| `GET /documents/{id}/markdown` | normalized Markdown as a download |
+| `GET /documents/{id}/similar` | related documents by embedding |
+| `GET /system` | backend/model/adapter/index — proves local-only |
 
 ## The fine-tune loop (Weeks 5–6)
 
@@ -119,10 +124,28 @@ cd backend
 python scripts/generate_dataset.py --per-class 8   # synthetic labeled corpus
 python scripts/evaluate_classifier.py --label baseline   # "before" number
 python scripts/export_finetune_data.py             # MLX chat-format JSONL
-mlx_lm.lora --model mlx-community/Qwen2.5-7B-Instruct-4bit \
-    --train --data ../data/finetune --iters 600 --batch-size 1 --grad-checkpoint
-python scripts/evaluate_classifier.py --label after_finetune  # "after" number
+scripts/train_and_eval.sh                          # train LoRA + eval base & adapter
 ```
+
+`train_and_eval.sh` trains with `mlx_lm lora` (600 iters, ~90 min on the M4
+Air), then measures the base 4-bit model and the adapter on the same frozen
+test set as the Ollama baseline — three apples-to-apples numbers. To serve
+the fine-tuned classifier in the app:
+
+```bash
+KMRL_LLM_BACKEND=mlx KMRL_MLX_ADAPTER_PATH=data/adapters/hard_600 \
+    uvicorn app.main:app --port 8000
+```
+
+## Search relevance (Week 7)
+
+```bash
+python scripts/evaluate_search.py        # 21 curated queries, hit@k + MRR
+```
+
+Uses the same chunker/embedder as the app against an ephemeral index.
+Current numbers on the frozen set: **95.2% hit@1, 100% hit@3, MRR 0.976**
+(default 1200/150 chunking; 600-char chunks drop to 85.7% hit@1).
 
 ## Tests
 
