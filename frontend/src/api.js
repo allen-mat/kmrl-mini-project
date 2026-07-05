@@ -41,6 +41,8 @@ export const api = {
   document: (docId) => request(`/documents/${docId}`),
 
   stats: () => request("/documents/stats"),
+  duplicates: (threshold = 0.9) =>
+    request(`/documents/duplicates?threshold=${threshold}`),
 
   organizePlan: (folder) =>
     request("/organize/plan", {

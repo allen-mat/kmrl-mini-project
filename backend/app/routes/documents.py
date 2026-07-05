@@ -25,6 +25,17 @@ def document_stats():
     return store.stats()
 
 
+@router.get("/duplicates")
+def duplicate_documents(threshold: float = Query(0.9, ge=0.5, le=1.0)):
+    """Near-duplicate pairs across the archive (mean-embedding cosine).
+
+    Exact copies never reach the index (content-hash ids), so hits here are
+    re-scans, revisions, or renamed copies worth a human look.
+    """
+    from app.pipeline import embed
+    return {"threshold": threshold, "pairs": embed.find_duplicates(threshold)}
+
+
 @router.get("/{doc_id}")
 def get_document(doc_id: str):
     """Full record: classification, summary, key points, markdown/CAD meta."""
