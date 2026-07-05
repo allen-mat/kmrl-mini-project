@@ -147,13 +147,29 @@ python scripts/export_finetune_data.py             # MLX chat-format JSONL
 scripts/train_and_eval.sh                          # train LoRA + eval base & adapter
 ```
 
-`train_and_eval.sh` trains with `mlx_lm lora` (600 iters, ~90 min on the M4
-Air), then measures the base 4-bit model and the adapter on the same frozen
-test set as the Ollama baseline — three apples-to-apples numbers. To serve
-the fine-tuned classifier in the app:
+`train_and_eval.sh` trains with `mlx_lm lora` (~70 min on the M4 Air), then
+measures the base 4-bit model and the adapter on the same frozen test set as
+the Ollama baseline — apples-to-apples numbers.
+
+### Results (frozen 21-doc hard test set)
+
+| metric | base 4-bit | v1 adapter (19 examples) | v2 adapter (152 examples) |
+|---|---|---|---|
+| department | 85.7% | 85.7% | **100.0%** |
+| doc type | **95.2%** | 95.2% | 90.5% |
+| joint | 81.0% | 81.0% | **90.5%** |
+
+Two lessons the numbers teach: (1) 19 training examples fine-tune nothing —
+v1 memorized its tiny train set (train loss 0.019) and transferred zero;
+(2) with 152 examples the adapter generalizes, and *early stopping picks the
+win* — val loss bottomed at iter 300 (0.637) and was already degrading by
+iter 400 (0.702), so the shipped `data/adapters/hard_v2` is the iter-300
+checkpoint, not the last one. Full reports in `data/results/`.
+
+To serve the fine-tuned classifier in the app:
 
 ```bash
-KMRL_LLM_BACKEND=mlx KMRL_MLX_ADAPTER_PATH=data/adapters/hard_600 \
+KMRL_LLM_BACKEND=mlx KMRL_MLX_ADAPTER_PATH=data/adapters/hard_v2 \
     uvicorn app.main:app --port 8000
 ```
 
