@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, BASE } from "../api";
 import { Badge, ErrorBox, Spinner } from "./ui";
 
 export default function DocumentsScreen() {
@@ -44,7 +44,18 @@ export default function DocumentsScreen() {
 
   return (
     <div>
-      <h2 className="mb-1 text-2xl font-bold">Processed documents</h2>
+      <div className="mb-1 flex items-center justify-between gap-3">
+        <h2 className="text-2xl font-bold">Processed documents</h2>
+        {stats?.total > 0 && (
+          <a
+            href={`${BASE}/documents/export.csv`}
+            download
+            className="shrink-0 rounded-lg border border-brand px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand/5"
+          >
+            ↓ Export inventory (CSV)
+          </a>
+        )}
+      </div>
       <p className="mb-5 text-sm text-ink/60">
         Everything the pipeline has ingested, with its classification and
         summary.
@@ -232,6 +243,15 @@ function DocumentDetail({ doc, onBack }) {
           </>
         )}
 
+        {doc.markdown && (
+          <a
+            href={`${BASE}/documents/${doc.doc_id}/markdown`}
+            download
+            className="mb-3 inline-block rounded-lg border border-brand px-4 py-2 text-sm font-semibold text-brand hover:bg-brand/5"
+          >
+            ↓ Download Markdown
+          </a>
+        )}
         {doc.markdown && (
           <details>
             <summary className="cursor-pointer text-sm font-semibold text-brand">

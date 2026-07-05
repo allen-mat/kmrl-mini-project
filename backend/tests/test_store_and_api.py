@@ -106,3 +106,19 @@ def test_api_system_reports_backend_and_taxonomy():
     assert body["local_only"] is True
     assert "Engineering" in body["taxonomy"]["departments"]
     assert "documents" in body
+
+
+def test_api_csv_export_has_header():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    r = TestClient(app).get("/documents/export.csv")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/csv")
+    assert r.text.splitlines()[0].startswith("doc_id,filename,kind")
+
+
+def test_api_markdown_download_404_on_missing():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    assert TestClient(app).get(
+        "/documents/nope/markdown").status_code == 404
