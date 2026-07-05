@@ -12,12 +12,18 @@ export default function DocumentsScreen() {
   const [error, setError] = useState(null);
 
   const [dupes, setDupes] = useState(null);
+  const [reviewMode, setReviewMode] = useState(false);
+  const [reviewQueue, setReviewQueue] = useState(null);
 
   useEffect(() => {
     api.stats().then(setStats).catch(() => {});
     api
       .duplicates()
       .then((r) => setDupes(r.pairs))
+      .catch(() => {});
+    api
+      .reviewQueue()
+      .then((r) => setReviewQueue(r.queue))
       .catch(() => {});
   }, []);
 
@@ -38,8 +44,18 @@ export default function DocumentsScreen() {
     }
   }
 
+  const docsToShow = reviewMode ? (reviewQueue || []) : (data?.documents || []);
+
   if (selected) {
-    return <DocumentDetail doc={selected} onBack={() => setSelected(null)} />;
+    return (
+      <DocumentDetail
+        doc={selected}
+        onBack={() => {
+          setSelected(null);
+          api.reviewQueue().then((r) => setReviewQueue(r.queue)).catch(() => {});
+        }}
+      />
+    );
   }
 
   return (
@@ -108,7 +124,7 @@ export default function DocumentsScreen() {
         </div>
       )}
 
-      <div className="mb-4 flex gap-2">
+      <div className="mb-4 flex flex-wrap gap-2">
         <select
           value={dept}
           onChange={(e) => setDept(e.target.value)}
@@ -129,6 +145,18 @@ export default function DocumentsScreen() {
             <option key={t}>{t}</option>
           ))}
         </select>
+        <button
+          onClick={() => setReviewMode((v) => !v)}
+          className={`rounded-lg border px-3 py-2 text-sm font-semibold ${
+            reviewMode
+              ? "border-accent bg-accent/10 text-amber-800 dark:text-amber-300"
+              : "border-ink/15 bg-surface text-ink/60 hover:border-brand hover:text-brand"
+          }`}
+          title="Only low-confidence, uncorrected documents"
+        >
+          {reviewMode ? "✓ Review queue" : "Review queue"}
+          {reviewQueue != null && ` (${reviewQueue.length})`}
+        </button>
       </div>
 
       {error && <ErrorBox message={error} />}
@@ -136,12 +164,14 @@ export default function DocumentsScreen() {
 
       {data && !loading && (
         <div className="overflow-hidden rounded-xl border border-ink/10 bg-surface shadow-sm">
-          {data.documents.length === 0 && (
+          {docsToShow.length === 0 && (
             <div className="p-8 text-center text-sm text-ink/50">
-              No documents yet — upload one, or run the organizer on a folder.
+              {reviewMode
+                ? "Review queue is empty — every classification is either confident or already human-checked."
+                : "No documents yet — upload one, or run the organizer on a folder."}
             </div>
           )}
-          {data.documents.map((doc) => (
+          {docsToShow.map((doc) => (
             <button
               key={doc.doc_id}
               onClick={() => open(doc.doc_id)}
@@ -160,6 +190,14 @@ export default function DocumentsScreen() {
                   <Badge tone="amber">CAD · catalogued</Badge>
                 ) : (
                   <>
+                    {reviewMode && doc.confidence != null && (
+                      <Badge tone="plain">
+                        {(doc.confidence * 100).toFixed(0)}%
+                      </Badge>
+                    )}
+                    {doc.language && doc.language !== "en" && (
+                      <Badge tone="plain">{doc.language}</Badge>
+                    )}
                     <Badge>{doc.department}</Badge>
                     <Badge tone="amber">{doc.doc_type}</Badge>
                   </>
@@ -314,6 +352,54 @@ function DocumentDetail({ doc: initialDoc, onBack }) {
             </ul>
           </>
         )}
+
+        {doc.entities &&
+          Object.values(doc.entities).some((v) => v?.length > 0) && (
+            <>
+              <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-brand">
+                Extracted details
+              </h3>
+              <div className="mb-4 grid gap-3 rounded-lg border border-ink/10 bg-paper p-4 text-sm sm:grid-cols-2">
+                {doc.entities.deadlines?.length > 0 && (
+                  <div className="sm:col-span-2">
+                    <div className="mb-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+                      ⏰ Deadlines / actions
+                    </div>
+                    {doc.entities.deadlines.map((d, i) => (
+                      <div key={i} className="text-ink/80">
+                        {d.date && (
+                          <span className="font-semibold">{d.date} — </span>
+                        )}
+                        {d.what}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {[
+                  ["reference_numbers", "Reference numbers"],
+                  ["amounts", "Amounts"],
+                  ["addressed_to", "Addressed to"],
+                  ["dates", "Dates mentioned"],
+                ].map(
+                  ([key, label]) =>
+                    doc.entities[key]?.length > 0 && (
+                      <div key={key}>
+                        <div className="mb-1 text-xs font-bold text-ink/50">
+                          {label}
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {doc.entities[key].map((v, i) => (
+                            <Badge key={i} tone="plain">
+                              {v}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    ),
+                )}
+              </div>
+            </>
+          )}
 
         {doc.cad_meta && (
           <>

@@ -1,8 +1,25 @@
 // Thin client for the FastAPI backend.
 export const BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
+const TOKEN_KEY = "kmrl.token";
+export const getToken = () => localStorage.getItem(TOKEN_KEY);
+export const setToken = (t) =>
+  t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY);
+
+export function authHeaders() {
+  const t = getToken();
+  return t ? { Authorization: `Bearer ${t}` } : {};
+}
+
 async function request(path, options = {}) {
-  const res = await fetch(`${BASE}${path}`, options);
+  const res = await fetch(`${BASE}${path}`, {
+    ...options,
+    headers: { ...authHeaders(), ...(options.headers || {}) },
+  });
+  if (res.status === 401) {
+    setToken(null);
+    window.dispatchEvent(new Event("kmrl:logout"));
+  }
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
     throw new Error(detail.detail || `${res.status} ${res.statusText}`);
@@ -13,6 +30,15 @@ async function request(path, options = {}) {
 export const api = {
   health: () => request("/health"),
   system: () => request("/system"),
+
+  login: (username, password) =>
+    request("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    }),
+  me: () => request("/auth/me"),
+  audit: (limit = 200) => request(`/auth/audit?limit=${limit}`),
 
   upload: (file) => {
     const form = new FormData();
@@ -40,17 +66,27 @@ export const api = {
 
   document: (docId) => request(`/documents/${docId}`),
 
-  ask: (question, { department, docType, k = 6 } = {}) =>
+  ask: (question, { department, docType, k = 6, conversationId } = {}) =>
     request("/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         question,
+        conversation_id: conversationId || null,
         department: department || null,
         doc_type: docType || null,
         k,
       }),
     }),
+
+  conversations: () => request("/ask/conversations"),
+  conversation: (id) => request(`/ask/conversations/${id}`),
+  deleteConversation: (id) =>
+    request(`/ask/conversations/${id}`, { method: "DELETE" }),
+
+  actions: () => request("/documents/actions"),
+  reviewQueue: (threshold = 0.7) =>
+    request(`/documents/review?threshold=${threshold}`),
 
   updateLabels: (docId, { department, docType } = {}) =>
     request(`/documents/${docId}/labels`, {
@@ -80,3 +116,36 @@ export const api = {
       body: JSON.stringify({ folder: folder || null }),
     }),
 };
+
+// Streamed ask: POSTs to /ask/stream and invokes callbacks as SSE events
+// arrive. Returns when the stream closes.
+export async function askStream(payload, { onSources, onToken, onDone, onError }) {
+  const res = await fetch(`${BASE}/ask/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    throw new Error(detail.detail || `${res.status} ${res.statusText}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const events = buf.split("\n\n");
+    buf = events.pop(); // trailing partial
+    for (const ev of events) {
+      const line = ev.trim();
+      if (!line.startsWith("data: ")) continue;
+      const msg = JSON.parse(line.slice(6));
+      if (msg.type === "sources") onSources?.(msg);
+      else if (msg.type === "token") onToken?.(msg.text);
+      else if (msg.type === "done") onDone?.(msg);
+      else if (msg.type === "error") onError?.(new Error(msg.detail));
+    }
+  }
+}

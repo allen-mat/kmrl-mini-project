@@ -83,6 +83,39 @@ function Timeline({ data }) {
   );
 }
 
+function ActionsFeed() {
+  const [actions, setActions] = useState(null);
+  useEffect(() => {
+    api.actions().then((r) => setActions(r.actions)).catch(() => setActions([]));
+  }, []);
+  if (!actions?.length) return null;
+  return (
+    <div className="mb-5 rounded-xl border border-accent/40 bg-accent/5 p-5">
+      <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-ink/70">
+        ⏰ Needs attention — deadlines found in documents
+      </h3>
+      <div className="space-y-1.5">
+        {actions.slice(0, 8).map((a, i) => (
+          <div key={i} className="flex items-baseline gap-2 text-sm">
+            <span className="shrink-0 font-semibold text-amber-700 dark:text-amber-300">
+              {a.date || "no date"}
+            </span>
+            <span className="min-w-0 truncate text-ink/80">{a.what}</span>
+            <span className="ml-auto shrink-0 text-xs text-ink/40">
+              {a.filename}
+            </span>
+          </div>
+        ))}
+        {actions.length > 8 && (
+          <div className="text-xs text-ink/40">
+            +{actions.length - 8} more
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function InsightsScreen() {
   const [stats, setStats] = useState(null);
   const [error, setError] = useState(null);
@@ -134,6 +167,8 @@ export default function InsightsScreen() {
           sub="human-in-the-loop fixes"
         />
       </div>
+
+      <ActionsFeed />
 
       <div className="mb-5 grid gap-5 md:grid-cols-2">
         <BarList

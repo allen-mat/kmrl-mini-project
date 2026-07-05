@@ -1,16 +1,20 @@
-"""Ask the archive: retrieval-augmented Q&A over indexed documents.
+"""Ask the archive: multi-turn, streaming, retrieval-augmented Q&A.
 
-Search finds chunks; this endpoint goes one step further and has the local
-LLM synthesize an answer *from those chunks only*, with numbered citations
-back to the source documents. Same privacy story as everything else here —
-retrieval and generation both happen on this machine.
+Search finds chunks; this endpoint synthesizes an answer *from those chunks
+only*, with numbered citations. Conversations persist per user, follow-up
+questions are condensed against the thread history before retrieval, and
+/ask/stream sends the answer token-by-token (SSE) so a 7B local model feels
+responsive. Retrieval and generation both happen on this machine.
 """
-from fastapi import APIRouter
+import json
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import store
-from app.pipeline import embed
-from app.pipeline.llm import chat
+from app import auth, chatstore, store
+from app.pipeline import rank
+from app.pipeline.llm import chat, chat_stream
 
 router = APIRouter(prefix="/ask", tags=["ask"])
 
@@ -23,28 +27,41 @@ _SYSTEM = (
     "few bullet points for list-like answers."
 )
 
+_CONDENSE = (
+    "Rewrite the user's follow-up as ONE standalone search query that keeps "
+    "every name, reference number, and constraint from the conversation. "
+    "Output only the rewritten query, nothing else."
+)
+
 
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=3, max_length=500)
+    conversation_id: str | None = None
     department: str | None = None
     doc_type: str | None = None
     k: int = Field(6, ge=1, le=12)
 
 
-@router.post("")
-def ask(req: AskRequest):
-    """Answer a natural-language question with citations into the archive."""
-    hits = embed.search(req.question, k=req.k,
-                        department=req.department, doc_type=req.doc_type)
-    if not hits:
-        return {"answer": None, "sources": [],
-                "note": "nothing indexed matches — upload documents first"}
+def _standalone_question(question: str, history: list[dict]) -> str:
+    """Condense a follow-up against the thread so retrieval sees full intent."""
+    if not history:
+        return question
+    turns = "\n".join(f"{m['role']}: {m['content'][:400]}"
+                      for m in history[-6:])
+    try:
+        rewritten = chat(f"Conversation so far:\n{turns}\n\n"
+                         f"Follow-up: {question}",
+                         system=_CONDENSE, temperature=0.0).strip()
+        return rewritten or question
+    except Exception:
+        return question
 
-    # One source entry per document (chunks from the same doc share a number),
-    # so citations map to things a human can actually open.
-    sources: list[dict] = []
-    doc_no: dict[str, int] = {}
-    blocks: list[str] = []
+
+def _gather(query: str, req: AskRequest):
+    """Retrieve chunks and shape (sources, context blocks)."""
+    hits = rank.retrieve(query, k=req.k, department=req.department,
+                         doc_type=req.doc_type)
+    sources, doc_no, blocks = [], {}, []
     for hit in hits:
         meta = hit["metadata"]
         d_id = meta.get("doc_id", "?")
@@ -57,15 +74,107 @@ def ask(req: AskRequest):
                 "filename": meta.get("filename") or rec.get("filename"),
                 "department": meta.get("department"),
                 "doc_type": meta.get("doc_type"),
+                "summary": rec.get("summary"),
                 "snippet": hit["text"][:280],
             })
         blocks.append(f"[{doc_no[d_id]}] ({meta.get('department')}/"
                       f"{meta.get('doc_type')}) {hit['text']}")
+    return sources, blocks
 
-    prompt = (
-        "Context passages:\n\n" + "\n\n".join(blocks) +
-        f"\n\nQuestion: {req.question}\n\nAnswer (with [n] citations):"
-    )
-    answer = chat(prompt, system=_SYSTEM, temperature=0.1)
+
+def _prompt(question: str, blocks: list[str], history: list[dict]) -> str:
+    parts = []
+    if history:
+        turns = "\n".join(f"{m['role']}: {m['content'][:300]}"
+                          for m in history[-4:])
+        parts.append(f"Conversation so far (for tone/continuity):\n{turns}")
+    parts.append("Context passages:\n\n" + "\n\n".join(blocks))
+    parts.append(f"Question: {question}\n\nAnswer (with [n] citations):")
+    return "\n\n".join(parts)
+
+
+def _thread(req: AskRequest, user: dict):
+    """Resolve (conversation, history) — creating the thread if new."""
+    if req.conversation_id:
+        conv = chatstore.get_conversation(req.conversation_id,
+                                          user["username"])
+        if conv is None:
+            raise HTTPException(status_code=404,
+                                detail="conversation not found")
+        return conv, chatstore.get_messages(conv["id"])
+    return chatstore.create_conversation(user["username"], req.question), []
+
+
+@router.post("")
+def ask(req: AskRequest, user: dict = auth.Viewer):
+    """One-shot answer (kept for scripts/tests; the UI uses /ask/stream)."""
+    conv, history = _thread(req, user)
+    query = _standalone_question(req.question, history)
+    sources, blocks = _gather(query, req)
+    if not blocks:
+        return {"answer": None, "sources": [], "conversation_id": conv["id"],
+                "note": "nothing indexed matches — upload documents first"}
+    answer = chat(_prompt(req.question, blocks, history),
+                  system=_SYSTEM, temperature=0.1)
+    chatstore.add_message(conv["id"], "user", req.question)
+    chatstore.add_message(conv["id"], "assistant", answer, sources)
     return {"answer": answer, "sources": sources,
-            "chunks_used": len(hits)}
+            "conversation_id": conv["id"], "retrieval_query": query}
+
+
+@router.post("/stream")
+def ask_stream(req: AskRequest, user: dict = auth.Viewer):
+    """SSE: `sources` event, then `token` events, then `done`."""
+    conv, history = _thread(req, user)
+
+    def gen():
+        def ev(obj):
+            return f"data: {json.dumps(obj)}\n\n"
+
+        try:
+            query = _standalone_question(req.question, history)
+            sources, blocks = _gather(query, req)
+            yield ev({"type": "sources", "sources": sources,
+                      "conversation_id": conv["id"],
+                      "retrieval_query": query})
+            if not blocks:
+                yield ev({"type": "token",
+                          "text": "Nothing indexed matches this question — "
+                                  "upload documents first."})
+                yield ev({"type": "done", "conversation_id": conv["id"]})
+                return
+            parts = []
+            for delta in chat_stream(_prompt(req.question, blocks, history),
+                                     system=_SYSTEM, temperature=0.1):
+                parts.append(delta)
+                yield ev({"type": "token", "text": delta})
+            answer = "".join(parts)
+            chatstore.add_message(conv["id"], "user", req.question)
+            chatstore.add_message(conv["id"], "assistant", answer, sources)
+            yield ev({"type": "done", "conversation_id": conv["id"]})
+        except Exception as e:  # surface failures to the client, not a hang
+            yield ev({"type": "error", "detail": str(e)})
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache",
+                                      "X-Accel-Buffering": "no"})
+
+
+@router.get("/conversations")
+def conversations(user: dict = auth.Viewer):
+    return {"conversations": chatstore.list_conversations(user["username"])}
+
+
+@router.get("/conversations/{conv_id}")
+def conversation_messages(conv_id: str, user: dict = auth.Viewer):
+    conv = chatstore.get_conversation(conv_id, user["username"])
+    if conv is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    return {**conv, "messages": chatstore.get_messages(conv_id)}
+
+
+@router.delete("/conversations/{conv_id}")
+def delete_conversation(conv_id: str, user: dict = auth.Viewer):
+    if not chatstore.delete_conversation(conv_id, user["username"]):
+        raise HTTPException(status_code=404, detail="conversation not found")
+    return {"deleted": conv_id}

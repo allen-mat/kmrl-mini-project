@@ -79,6 +79,56 @@ def chat(prompt: str, system: str | None = None, temperature: float = 0.2,
     return _ollama_chat(messages, temperature, json_mode)
 
 
+def chat_stream(prompt: str, system: str | None = None,
+                temperature: float = 0.2):
+    """Like chat(), but yields the reply incrementally (token chunks).
+
+    Powers the streaming /ask endpoint so long local generations paint
+    progressively instead of blocking for 20-30s.
+    """
+    messages = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": prompt})
+
+    if settings.llm_backend == "mlx":
+        from mlx_lm import load, stream_generate
+        from mlx_lm.sample_utils import make_sampler
+
+        key = (settings.mlx_model, settings.mlx_adapter_path or "")
+        if key not in _MLX_CACHE:
+            _MLX_CACHE[key] = load(
+                settings.mlx_model,
+                adapter_path=settings.mlx_adapter_path or None)
+        model, tokenizer = _MLX_CACHE[key]
+        full = tokenizer.apply_chat_template(
+            messages, add_generation_prompt=True, tokenize=False)
+        for resp in stream_generate(
+                model, tokenizer, full, max_tokens=512,
+                sampler=make_sampler(temp=temperature)):
+            yield resp.text
+        return
+
+    payload = {
+        "model": settings.llm_model,
+        "messages": messages,
+        "stream": True,
+        "options": {"temperature": temperature},
+    }
+    with httpx.stream("POST", f"{settings.llm_base_url}/api/chat",
+                      json=payload, timeout=300) as r:
+        r.raise_for_status()
+        for line in r.iter_lines():
+            if not line:
+                continue
+            piece = json.loads(line)
+            delta = piece.get("message", {}).get("content", "")
+            if delta:
+                yield delta
+            if piece.get("done"):
+                return
+
+
 def chat_json(prompt: str, system: str | None = None) -> dict:
     """Convenience wrapper that parses a JSON reply, with a safe fallback."""
     raw = chat(prompt, system=system, temperature=0.0, json_mode=True)
