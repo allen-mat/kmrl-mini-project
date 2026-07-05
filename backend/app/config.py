@@ -13,6 +13,14 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://localhost:11434"
     llm_model: str = "qwen2.5:7b-instruct"
 
+    # Inference backend: "ollama" (default) or "mlx". The MLX backend runs the
+    # 4-bit base model in-process with an optional LoRA adapter — this is how we
+    # measure the fine-tuned classifier on the same test set (base vs adapter,
+    # apples-to-apples) without standing up a server.
+    llm_backend: str = "ollama"
+    mlx_model: str = "mlx-community/Qwen2.5-7B-Instruct-4bit"
+    mlx_adapter_path: str | None = None
+
     # Embeddings (local, small)
     embed_model: str = "BAAI/bge-small-en-v1.5"
 

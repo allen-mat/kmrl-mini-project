@@ -91,7 +91,12 @@ def main() -> None:
 
     report = evaluate(records)
     report["label"] = args.label
-    report["model"] = settings.llm_model
+    report["backend"] = settings.llm_backend
+    if settings.llm_backend == "mlx":
+        report["model"] = settings.mlx_model
+        report["adapter"] = settings.mlx_adapter_path or None
+    else:
+        report["model"] = settings.llm_model
     report["timestamp"] = datetime.now(timezone.utc).isoformat()
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
