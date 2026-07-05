@@ -1,6 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Badge, ErrorBox, Spinner } from "./ui";
+
+const RECENT_KEY = "kmrl.recentSearches";
+
+function loadRecent() {
+  try {
+    return JSON.parse(localStorage.getItem(RECENT_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
 
 export default function SearchScreen() {
   const [query, setQuery] = useState("");
@@ -9,26 +19,44 @@ export default function SearchScreen() {
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [recent, setRecent] = useState(loadRecent);
+  const inputRef = useRef(null);
 
   useEffect(() => {
     api.documents().then(setTaxonomy).catch(() => {});
+    // "/" focuses the search box from anywhere on the screen
+    function onKey(e) {
+      const tag = e.target.tagName;
+      if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(tag)) {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  async function runSearch(e) {
-    e?.preventDefault();
-    if (!query.trim()) return;
+  async function doSearch(value) {
+    const q = value.trim();
+    if (!q) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await api.search(query.trim(), {
-        department: dept || undefined,
-      });
+      const res = await api.search(q, { department: dept || undefined });
       setResults(res);
+      const next = [q, ...recent.filter((r) => r !== q)].slice(0, 6);
+      setRecent(next);
+      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
+  }
+
+  function runSearch(e) {
+    e?.preventDefault();
+    doSearch(query);
   }
 
   return (
@@ -41,9 +69,10 @@ export default function SearchScreen() {
 
       <form onSubmit={runSearch} className="mb-6 flex gap-2">
         <input
+          ref={inputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder='e.g. "safety circulars about platform doors"'
+          placeholder='e.g. "safety circulars about platform doors"  (press / to focus)'
           className="flex-1 rounded-lg border border-ink/15 bg-white px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
         />
         <select
@@ -64,6 +93,24 @@ export default function SearchScreen() {
           {loading ? "Searching…" : "Search"}
         </button>
       </form>
+
+      {recent.length > 0 && !results && !loading && (
+        <div className="mb-6 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-ink/40">Recent:</span>
+          {recent.map((r) => (
+            <button
+              key={r}
+              onClick={() => {
+                setQuery(r);
+                doSearch(r);
+              }}
+              className="rounded-full border border-ink/15 bg-white px-3 py-1 text-xs text-ink/70 hover:border-brand hover:text-brand"
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && <ErrorBox message={error} />}
       {loading && <Spinner label="embedding query, searching the archive…" />}
