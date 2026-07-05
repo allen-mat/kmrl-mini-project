@@ -94,3 +94,15 @@ def test_api_organize_rejects_bad_folder():
     r = TestClient(app).post("/organize/plan",
                              json={"folder": "/no/such/folder"})
     assert r.status_code == 400
+
+
+def test_api_system_reports_backend_and_taxonomy():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    r = TestClient(app).get("/system")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["llm_backend"] in ("ollama", "mlx")
+    assert body["local_only"] is True
+    assert "Engineering" in body["taxonomy"]["departments"]
+    assert "documents" in body

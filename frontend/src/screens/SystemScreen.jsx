@@ -1,0 +1,113 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { Badge, ErrorBox, Spinner } from "./ui";
+
+function Row({ label, children }) {
+  return (
+    <div className="flex items-center justify-between gap-4 border-b border-ink/5 px-5 py-3 text-sm last:border-0">
+      <span className="text-ink/60">{label}</span>
+      <span className="text-right font-medium">{children}</span>
+    </div>
+  );
+}
+
+export default function SystemScreen() {
+  const [info, setInfo] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    api
+      .system()
+      .then(setInfo)
+      .catch((e) => setError(e.message));
+  }, []);
+
+  return (
+    <div>
+      <h2 className="mb-1 text-2xl font-bold">System</h2>
+      <p className="mb-5 text-sm text-ink/60">
+        What this deployment is running — every component below lives on this
+        machine. No document, query, or embedding ever leaves it.
+      </p>
+
+      {error && <ErrorBox message={error} />}
+      {!info && !error && <Spinner label="reading system configuration…" />}
+
+      {info && (
+        <div className="grid gap-6 md:grid-cols-2">
+          <div className="overflow-hidden rounded-xl border border-ink/10 bg-white shadow-sm">
+            <div className="border-b border-ink/10 bg-paper px-5 py-3 text-sm font-bold uppercase tracking-wide text-brand">
+              Inference
+            </div>
+            <Row label="Backend">
+              <Badge tone={info.llm_backend === "mlx" ? "amber" : "teal"}>
+                {info.llm_backend === "mlx"
+                  ? "MLX (in-process)"
+                  : "Ollama (local server)"}
+              </Badge>
+            </Row>
+            <Row label="Model">{info.llm_model}</Row>
+            <Row label="Status">
+              {info.llm_reachable ? (
+                <Badge>ready</Badge>
+              ) : (
+                <Badge tone="plain">not running</Badge>
+              )}
+            </Row>
+            <Row label="Fine-tuned adapter">
+              {info.adapter ? (
+                <Badge tone="amber">{info.adapter}</Badge>
+              ) : (
+                "none (base model)"
+              )}
+            </Row>
+            <Row label="Embeddings">{info.embed_model}</Row>
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-ink/10 bg-white shadow-sm">
+            <div className="border-b border-ink/10 bg-paper px-5 py-3 text-sm font-bold uppercase tracking-wide text-brand">
+              Local index
+            </div>
+            <Row label="Documents">{info.documents?.total ?? 0}</Row>
+            <Row label="Chunks indexed">{info.chunks_indexed ?? "—"}</Row>
+            <Row label="Departments">
+              {info.taxonomy.departments.length} known
+            </Row>
+            <Row label="Document types">
+              {info.taxonomy.doc_types.length} known
+            </Row>
+            <Row label="Privacy">
+              <Badge>100% local</Badge>
+            </Row>
+          </div>
+
+          <div className="md:col-span-2 overflow-hidden rounded-xl border border-ink/10 bg-white shadow-sm">
+            <div className="border-b border-ink/10 bg-paper px-5 py-3 text-sm font-bold uppercase tracking-wide text-brand">
+              Classification taxonomy
+            </div>
+            <div className="px-5 py-4">
+              <div className="mb-1 text-xs font-semibold uppercase text-ink/40">
+                Departments
+              </div>
+              <div className="mb-3 flex flex-wrap gap-1.5">
+                {info.taxonomy.departments.map((d) => (
+                  <Badge key={d}>{d}</Badge>
+                ))}
+              </div>
+              <div className="mb-1 text-xs font-semibold uppercase text-ink/40">
+                Document types
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {info.taxonomy.doc_types.map((t) => (
+                  <Badge key={t} tone="amber">
+                    {t}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
