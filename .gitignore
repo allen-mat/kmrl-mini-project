@@ -34,3 +34,5 @@ dist/
 .claude-flow/
 **/.claude-flow/
 data/adapters/*
+data/backups/
+data/inbox/

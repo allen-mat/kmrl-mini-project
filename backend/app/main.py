@@ -6,8 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app import auth
-from app.routes import (ask, auth_routes, documents, organize, search,
-                        system, upload)
+from app.routes import (ask, auth_routes, documents, organize, rti,
+                        search, system, upload)
 
 @asynccontextmanager
 async def lifespan(app):
@@ -38,6 +38,7 @@ app.include_router(search.router, dependencies=[auth.Viewer])
 app.include_router(ask.router, dependencies=[auth.Viewer])
 app.include_router(documents.router, dependencies=[auth.Viewer])
 app.include_router(organize.router, dependencies=[auth.Officer])
+app.include_router(rti.router, dependencies=[auth.Officer])
 app.include_router(system.router, dependencies=[auth.Viewer])
 
 

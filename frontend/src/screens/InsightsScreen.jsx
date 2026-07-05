@@ -131,15 +131,33 @@ export default function InsightsScreen() {
     <div>
       <div className="mb-1 flex items-center justify-between gap-3">
         <h2 className="text-2xl font-bold">Archive insights</h2>
+        <div className="flex shrink-0 gap-2">
+        <a
+          href={`${BASE}/documents/actions.ics`}
+          download
+          className="rounded-lg border border-ink/15 px-3 py-1.5 text-xs font-semibold text-ink/60 hover:border-brand hover:text-brand"
+          title="Import extracted deadlines into Outlook / Google Calendar"
+        >
+          📅 Calendar (.ics)
+        </a>
+        <a
+          href={`${BASE}/documents/digest.md`}
+          download
+          className="rounded-lg border border-ink/15 px-3 py-1.5 text-xs font-semibold text-ink/60 hover:border-brand hover:text-brand"
+          title="Markdown digest of the last 7 days per department"
+        >
+          🗞 Weekly digest
+        </a>
         {stats.corrected > 0 && (
           <a
             href={`${BASE}/documents/corrections/export.jsonl`}
             download
             className="shrink-0 rounded-lg border border-brand px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand/5"
           >
-            ↓ Corrections as training data (JSONL)
+            ↓ Corrections (JSONL)
           </a>
         )}
+        </div>
       </div>
       <p className="mb-5 text-sm text-ink/60">
         What's in the archive, how confident the classifier was, and where a

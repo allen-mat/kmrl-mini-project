@@ -259,3 +259,36 @@ def test_api_review_and_actions_shapes():
     assert r.status_code == 200 and "queue" in r.json()
     r = c.get("/documents/actions")
     assert r.status_code == 200 and "actions" in r.json()
+
+
+def test_api_calendar_digest_references():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    r = c.get("/documents/actions.ics")
+    assert r.status_code == 200
+    assert r.text.startswith("BEGIN:VCALENDAR")
+    r = c.get("/documents/digest.md")
+    assert r.status_code == 200 and "KMRL archive digest" in r.text
+    assert c.get("/documents/missing-doc/references").status_code == 404
+
+
+def test_cross_references_matching(tmp_store):
+    ents_a = {"reference_numbers": ["KMRL/SAF/2026/001"], "dates": [],
+              "deadlines": [], "amounts": [], "addressed_to": []}
+    tmp_store.save_document("aaa", "circ_a.pdf", CLS, SUM,
+                            "original circular text", 1, entities=ents_a)
+    # doc B mentions A's reference in its text
+    tmp_store.save_document("bbb", "reply_b.pdf", CLS, SUM,
+                            "as per KMRL/SAF/2026/001 the checks were done",
+                            1, entities={"reference_numbers": [], "dates": [],
+                                         "deadlines": [], "amounts": [],
+                                         "addressed_to": []})
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    r = c.get("/documents/aaa/references").json()
+    assert any(x["doc_id"] == "bbb" for x in r["cited_by"])
+    r = c.get("/documents/bbb/references").json()
+    assert any(x["doc_id"] == "aaa" for x in r["cites"])
+    assert r["cited_by"] == []

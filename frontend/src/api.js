@@ -85,6 +85,15 @@ export const api = {
     request(`/ask/conversations/${id}`, { method: "DELETE" }),
 
   actions: () => request("/documents/actions"),
+  references: (docId) => request(`/documents/${docId}/references`),
+  noting: (docId) =>
+    request(`/documents/${docId}/noting`, { method: "POST" }),
+  rtiDraft: (requestText) =>
+    request("/rti/draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request_text: requestText }),
+    }),
   reviewQueue: (threshold = 0.7) =>
     request(`/documents/review?threshold=${threshold}`),
 
