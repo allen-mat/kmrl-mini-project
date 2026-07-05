@@ -2,15 +2,19 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import SearchScreen from "./screens/SearchScreen";
 import UploadScreen from "./screens/UploadScreen";
+import AskScreen from "./screens/AskScreen";
 import DocumentsScreen from "./screens/DocumentsScreen";
+import InsightsScreen from "./screens/InsightsScreen";
 import OrganizeScreen from "./screens/OrganizeScreen";
 import SystemScreen from "./screens/SystemScreen";
 
 const TABS = [
   { id: "search", label: "Search" },
+  { id: "ask", label: "Ask" },
   { id: "upload", label: "Upload" },
   { id: "documents", label: "Documents" },
   { id: "organize", label: "Organize" },
+  { id: "insights", label: "Insights" },
   { id: "system", label: "System" },
 ];
 
@@ -113,9 +117,11 @@ export default function App() {
 
       <main className="mx-auto max-w-5xl px-6 py-8">
         {tab === "search" && <SearchScreen />}
+        {tab === "ask" && <AskScreen />}
         {tab === "upload" && <UploadScreen />}
         {tab === "documents" && <DocumentsScreen />}
         {tab === "organize" && <OrganizeScreen />}
+        {tab === "insights" && <InsightsScreen />}
         {tab === "system" && <SystemScreen />}
       </main>
 
