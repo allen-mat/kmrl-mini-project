@@ -12,6 +12,7 @@ async function request(path, options = {}) {
 
 export const api = {
   health: () => request("/health"),
+  system: () => request("/system"),
 
   upload: (file) => {
     const form = new FormData();

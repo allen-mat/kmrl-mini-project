@@ -4,12 +4,14 @@ import SearchScreen from "./screens/SearchScreen";
 import UploadScreen from "./screens/UploadScreen";
 import DocumentsScreen from "./screens/DocumentsScreen";
 import OrganizeScreen from "./screens/OrganizeScreen";
+import SystemScreen from "./screens/SystemScreen";
 
 const TABS = [
   { id: "search", label: "Search" },
   { id: "upload", label: "Upload" },
   { id: "documents", label: "Documents" },
   { id: "organize", label: "Organize" },
+  { id: "system", label: "System" },
 ];
 
 const initialTab = () => {
@@ -95,6 +97,7 @@ export default function App() {
         {tab === "upload" && <UploadScreen />}
         {tab === "documents" && <DocumentsScreen />}
         {tab === "organize" && <OrganizeScreen />}
+        {tab === "system" && <SystemScreen />}
       </main>
 
       <footer className="mx-auto max-w-5xl px-6 pb-6 text-xs text-ink/40">
