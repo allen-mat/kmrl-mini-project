@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* dark: variants follow the .dark class (toggled by the header button),
+   not the OS media query */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* KMRL brand tokens — available as Tailwind utilities,
    e.g. bg-brand, text-accent, border-brand-dark */
 @theme {
@@ -8,7 +12,27 @@
   --color-accent: #e09a33;       /* amber */
   --color-ink: #18221c;
   --color-paper: #fbfcfb;
+  --color-surface: #ffffff;      /* cards; remapped in dark mode */
   --font-sans: "Helvetica Neue", system-ui, sans-serif;
+}
+
+/* Dark theme: same token names, different values — every utility that
+   references a token follows automatically. */
+.dark {
+  --color-brand: #1d968b;
+  --color-brand-dark: #0b4740;
+  --color-accent: #e0a84f;
+  --color-ink: #e6ebe8;
+  --color-paper: #0f1512;
+  --color-surface: #161d19;
+}
+
+/* Literal red utilities (error rows) don't use tokens; remap by hand. */
+.dark .bg-red-50 {
+  background-color: rgb(69 10 10 / 0.35);
+}
+.dark .text-red-700 {
+  color: #f4a8a8;
 }
 
 html,
@@ -20,3 +44,4 @@ body,
 body {
   margin: 0;
 }
+

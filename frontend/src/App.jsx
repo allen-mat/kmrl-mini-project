@@ -19,9 +19,16 @@ const initialTab = () => {
   return TABS.some((t) => t.id === h) ? h : "search";
 };
 
+const initialTheme = () =>
+  localStorage.getItem("kmrl.theme") ||
+  (window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light");
+
 export default function App() {
   const [tab, setTabState] = useState(initialTab);
   const [health, setHealth] = useState(null);
+  const [theme, setTheme] = useState(initialTheme);
 
   const setTab = (id) => {
     window.location.hash = id;
@@ -31,6 +38,11 @@ export default function App() {
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth({ status: "down" }));
   }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    localStorage.setItem("kmrl.theme", theme);
+  }, [theme]);
 
   const llmOk = health?.llm_reachable;
 
@@ -45,7 +57,14 @@ export default function App() {
             </div>
             <h1 className="text-xl font-bold">Document Intelligence</h1>
           </div>
-          <div className="text-right text-xs">
+          <div className="flex items-center gap-3 text-right text-xs">
+            <button
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              className="rounded-full bg-white/10 px-2.5 py-1.5 hover:bg-white/20"
+            >
+              {theme === "dark" ? "☀️" : "🌙"}
+            </button>
             <div
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium ${
                 health === null

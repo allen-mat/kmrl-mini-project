@@ -39,7 +39,7 @@ export default function OrganizeScreen() {
           value={folder}
           onChange={(e) => setFolder(e.target.value)}
           placeholder="Folder path (empty = data/archive)"
-          className="flex-1 rounded-lg border border-ink/15 bg-white px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+          className="flex-1 rounded-lg border border-ink/15 bg-surface px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
         />
         <button
           onClick={() => run(false)}
@@ -75,7 +75,7 @@ export default function OrganizeScreen() {
             </span>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-ink/10 bg-white shadow-sm">
+          <div className="overflow-hidden rounded-xl border border-ink/10 bg-surface shadow-sm">
             {plan.entries.map((e, i) => (
               <div
                 key={i}

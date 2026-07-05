@@ -35,7 +35,7 @@ export default function SystemScreen() {
 
       {info && (
         <div className="grid gap-6 md:grid-cols-2">
-          <div className="overflow-hidden rounded-xl border border-ink/10 bg-white shadow-sm">
+          <div className="overflow-hidden rounded-xl border border-ink/10 bg-surface shadow-sm">
             <div className="border-b border-ink/10 bg-paper px-5 py-3 text-sm font-bold uppercase tracking-wide text-brand">
               Inference
             </div>
@@ -64,7 +64,7 @@ export default function SystemScreen() {
             <Row label="Embeddings">{info.embed_model}</Row>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-ink/10 bg-white shadow-sm">
+          <div className="overflow-hidden rounded-xl border border-ink/10 bg-surface shadow-sm">
             <div className="border-b border-ink/10 bg-paper px-5 py-3 text-sm font-bold uppercase tracking-wide text-brand">
               Local index
             </div>
@@ -81,7 +81,7 @@ export default function SystemScreen() {
             </Row>
           </div>
 
-          <div className="md:col-span-2 overflow-hidden rounded-xl border border-ink/10 bg-white shadow-sm">
+          <div className="md:col-span-2 overflow-hidden rounded-xl border border-ink/10 bg-surface shadow-sm">
             <div className="border-b border-ink/10 bg-paper px-5 py-3 text-sm font-bold uppercase tracking-wide text-brand">
               Classification taxonomy
             </div>
