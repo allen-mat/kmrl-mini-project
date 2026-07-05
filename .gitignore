@@ -33,3 +33,4 @@ dist/
 # claude-flow local cache
 .claude-flow/
 **/.claude-flow/
+data/adapters/*
