@@ -37,8 +37,13 @@ done
 echo "   ok: http://localhost:8000 (docs at /docs)"
 
 echo "== 3/4 Seed sample documents =="
-COUNT=$(curl -s http://localhost:8000/documents/stats | $PY -c \
-  "import json,sys; print(json.load(sys.stdin)['total'])")
+TOKEN=$(curl -s -X POST http://localhost:8000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"admin@2026"}' | $PY -c \
+  "import json,sys; print(json.load(sys.stdin)['token'])")
+COUNT=$(curl -s -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8000/documents/stats | $PY -c \
+  "import json,sys; print(json.load(sys.stdin).get('total', 0))")
 if [ "$COUNT" -eq 0 ] && [ -d data/samples ]; then
   mkdir -p data/inbox
   cp data/samples/* data/inbox/ 2>/dev/null || true
