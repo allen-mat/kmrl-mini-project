@@ -100,6 +100,18 @@ def index_document(doc_id: str, text: str, metadata: dict) -> int:
     return len(chunks)
 
 
+def update_doc_metadata(doc_id: str, updates: dict) -> int:
+    """Patch metadata on every chunk of a document (e.g. after a human
+    corrects its labels), so search filters see the fix. Returns chunk count."""
+    col = _collection()
+    got = col.get(where={"doc_id": doc_id})
+    if not got["ids"]:
+        return 0
+    metadatas = [{**m, **updates} for m in got["metadatas"]]
+    col.update(ids=got["ids"], metadatas=metadatas)
+    return len(got["ids"])
+
+
 def search(query: str, k: int = 5, department: str | None = None,
            doc_type: str | None = None) -> list[dict]:
     """Semantic search. Returns top-k chunks with metadata and distance.

@@ -40,6 +40,28 @@ export const api = {
 
   document: (docId) => request(`/documents/${docId}`),
 
+  ask: (question, { department, docType, k = 6 } = {}) =>
+    request("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        question,
+        department: department || null,
+        doc_type: docType || null,
+        k,
+      }),
+    }),
+
+  updateLabels: (docId, { department, docType } = {}) =>
+    request(`/documents/${docId}/labels`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        department: department || null,
+        doc_type: docType || null,
+      }),
+    }),
+
   stats: () => request("/documents/stats"),
   duplicates: (threshold = 0.9) =>
     request(`/documents/duplicates?threshold=${threshold}`),

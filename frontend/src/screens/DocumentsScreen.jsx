@@ -173,8 +173,74 @@ export default function DocumentsScreen() {
   );
 }
 
-function DocumentDetail({ doc, onBack }) {
+function LabelEditor({ doc, onSaved }) {
+  const [taxonomy, setTaxonomy] = useState(null);
+  const [dept, setDept] = useState(doc.department || "");
+  const [dtype, setDtype] = useState(doc.doc_type || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    api.documents(null, null).then(setTaxonomy).catch(() => {});
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await api.updateLabels(doc.doc_id, {
+        department: dept,
+        docType: dtype,
+      });
+      onSaved(updated);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mb-4 rounded-lg border border-accent/40 bg-accent/5 p-3">
+      <div className="mb-2 text-xs font-bold uppercase tracking-wide text-ink/60">
+        Fix classification — saved corrections become training data
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          value={dept}
+          onChange={(e) => setDept(e.target.value)}
+          className="rounded-lg border border-ink/15 bg-surface px-2 py-1.5 text-xs"
+        >
+          {taxonomy?.departments?.map((d) => (
+            <option key={d}>{d}</option>
+          ))}
+        </select>
+        <select
+          value={dtype}
+          onChange={(e) => setDtype(e.target.value)}
+          className="rounded-lg border border-ink/15 bg-surface px-2 py-1.5 text-xs"
+        >
+          {taxonomy?.doc_types?.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+        <button
+          onClick={save}
+          disabled={saving}
+          className="rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
+        >
+          {saving ? "Saving…" : "Save labels"}
+        </button>
+      </div>
+      {error && <div className="mt-2 text-xs text-red-600">{error}</div>}
+    </div>
+  );
+}
+
+function DocumentDetail({ doc: initialDoc, onBack }) {
+  const [doc, setDoc] = useState(initialDoc);
   const [similar, setSimilar] = useState(null);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     api
@@ -193,7 +259,7 @@ function DocumentDetail({ doc, onBack }) {
       </button>
       <div className="rounded-xl border border-ink/10 bg-surface p-6 shadow-sm">
         <h2 className="mb-2 text-xl font-bold">{doc.filename}</h2>
-        <div className="mb-4 flex flex-wrap gap-1.5">
+        <div className="mb-4 flex flex-wrap items-center gap-1.5">
           {doc.kind === "cad" ? (
             <Badge tone="amber">CAD · catalogued, never converted</Badge>
           ) : (
@@ -206,10 +272,27 @@ function DocumentDetail({ doc, onBack }) {
                   confidence {(doc.confidence * 100).toFixed(0)}%
                 </Badge>
               )}
+              {doc.corrected && <Badge tone="amber">✓ human-corrected</Badge>}
+              <button
+                onClick={() => setEditing((v) => !v)}
+                className="rounded-full border border-ink/15 px-2.5 py-0.5 text-[11px] font-semibold text-ink/60 hover:border-brand hover:text-brand"
+              >
+                {editing ? "cancel" : "✎ fix labels"}
+              </button>
             </>
           )}
           <Badge tone="plain">{doc.chunks} chunks indexed</Badge>
         </div>
+
+        {editing && (
+          <LabelEditor
+            doc={doc}
+            onSaved={(updated) => {
+              setDoc(updated);
+              setEditing(false);
+            }}
+          />
+        )}
 
         {doc.summary && (
           <>

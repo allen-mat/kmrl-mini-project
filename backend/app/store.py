@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS documents (
     markdown    TEXT,                       -- converted content (documents)
     cad_meta    TEXT,                       -- JSON dict (cad assets)
     chunks      INTEGER DEFAULT 0,
-    processed_at TEXT NOT NULL
+    processed_at TEXT NOT NULL,
+    corrected   INTEGER DEFAULT 0            -- 1 = labels fixed by a human
 );
 """
 
@@ -38,6 +39,11 @@ def _conn() -> sqlite3.Connection:
     conn = sqlite3.connect(_DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute(_SCHEMA)
+    try:  # migrate databases created before the corrected column existed
+        conn.execute(
+            "ALTER TABLE documents ADD COLUMN corrected INTEGER DEFAULT 0")
+    except sqlite3.OperationalError:
+        pass
     return conn
 
 
@@ -89,6 +95,7 @@ def _row_to_summary(row: sqlite3.Row) -> dict:
         "summary": row["summary"],
         "chunks": row["chunks"],
         "processed_at": row["processed_at"],
+        "corrected": bool(row["corrected"]),
     }
 
 
@@ -125,6 +132,36 @@ def get_document(doc_id: str) -> dict | None:
     return full
 
 
+def update_labels(doc_id: str, department: str | None = None,
+                  doc_type: str | None = None) -> dict | None:
+    """Human correction of the model's classification. Marks the row
+    corrected so it can be exported as future fine-tuning data."""
+    sets, params = ["corrected = 1"], []
+    if department:
+        sets.append("department = ?")
+        params.append(department)
+    if doc_type:
+        sets.append("doc_type = ?")
+        params.append(doc_type)
+    params.append(doc_id)
+    with _conn() as c:
+        cur = c.execute(
+            f"UPDATE documents SET {', '.join(sets)} WHERE doc_id = ?", params)
+        if cur.rowcount == 0:
+            return None
+    return get_document(doc_id)
+
+
+def list_corrections() -> list[dict]:
+    """Human-corrected documents with their text, for training-data export."""
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT doc_id, filename, department, doc_type, markdown "
+            "FROM documents WHERE corrected = 1 AND markdown IS NOT NULL"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def stats() -> dict:
     with _conn() as c:
         total = c.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
@@ -136,4 +173,21 @@ def stats() -> dict:
             "SELECT doc_type, COUNT(*) FROM documents "
             "WHERE doc_type IS NOT NULL GROUP BY doc_type"
         ).fetchall())
-    return {"total": total, "by_department": by_dept, "by_doc_type": by_type}
+        by_month = dict(c.execute(
+            "SELECT substr(processed_at, 1, 7), COUNT(*) FROM documents "
+            "GROUP BY substr(processed_at, 1, 7) ORDER BY 1"
+        ).fetchall())
+        avg_conf = c.execute(
+            "SELECT AVG(confidence) FROM documents "
+            "WHERE confidence IS NOT NULL"
+        ).fetchone()[0]
+        low_conf = c.execute(
+            "SELECT COUNT(*) FROM documents WHERE confidence < 0.7"
+        ).fetchone()[0]
+        corrected = c.execute(
+            "SELECT COUNT(*) FROM documents WHERE corrected = 1"
+        ).fetchone()[0]
+    return {"total": total, "by_department": by_dept, "by_doc_type": by_type,
+            "by_month": by_month,
+            "avg_confidence": round(avg_conf, 3) if avg_conf else None,
+            "low_confidence": low_conf, "corrected": corrected}

@@ -122,3 +122,62 @@ def test_api_markdown_download_404_on_missing():
     from app.main import app
     assert TestClient(app).get(
         "/documents/nope/markdown").status_code == 404
+
+
+def test_update_labels_marks_corrected(tmp_store):
+    tmp_store.save_document("fix1", "a.pdf", CLS, SUM, "body", 1)
+    doc = tmp_store.update_labels("fix1", department="Finance")
+    assert doc["department"] == "Finance"
+    assert doc["doc_type"] == "Circular"      # untouched
+    assert doc["corrected"] is True
+    assert tmp_store.update_labels("nope", department="Finance") is None
+
+
+def test_corrections_export_shape(tmp_store):
+    tmp_store.save_document("fix2", "b.pdf", CLS, SUM, "the text", 1)
+    tmp_store.update_labels("fix2", doc_type="Policy")
+    rows = tmp_store.list_corrections()
+    assert rows == [{"doc_id": "fix2", "filename": "b.pdf",
+                     "department": "Safety", "doc_type": "Policy",
+                     "markdown": "the text"}]
+
+
+def test_stats_extended_fields(tmp_store):
+    tmp_store.save_document("s1", "a.pdf", CLS, SUM, "x", 1)
+    tmp_store.save_document(
+        "s2", "b.pdf", dict(CLS, confidence=0.5), SUM, "y", 1)
+    s = tmp_store.stats()
+    assert set(s) >= {"by_month", "avg_confidence", "low_confidence",
+                      "corrected"}
+    assert s["low_confidence"] == 1
+    assert s["corrected"] == 0
+    assert sum(s["by_month"].values()) == 2
+
+
+def test_api_ask_validates_question():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    assert c.post("/ask", json={}).status_code == 422
+    assert c.post("/ask", json={"question": "ab"}).status_code == 422
+
+
+def test_api_patch_labels_validates_and_404s():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    r = c.patch("/documents/xyz/labels", json={})
+    assert r.status_code == 422              # nothing to update
+    r = c.patch("/documents/xyz/labels", json={"department": "Narnia"})
+    assert r.status_code == 422              # unknown department
+    r = c.patch("/documents/definitely-missing/labels",
+                json={"department": "Finance"})
+    assert r.status_code == 404
+
+
+def test_api_corrections_export_empty_ok():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    r = TestClient(app).get("/documents/corrections/export.jsonl")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/jsonl")

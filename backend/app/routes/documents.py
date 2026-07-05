@@ -1,10 +1,16 @@
 """List and inspect processed documents (backed by the SQLite store)."""
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
 
 from app import store
 from app.config import settings
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+
+
+class LabelPatch(BaseModel):
+    department: str | None = None
+    doc_type: str | None = None
 
 
 @router.get("")
@@ -57,6 +63,61 @@ def export_inventory_csv():
         headers={"Content-Disposition":
                  'attachment; filename="kmrl_archive_inventory.csv"'},
     )
+
+
+@router.get("/corrections/export.jsonl")
+def export_corrections_jsonl():
+    """Human-corrected labels as training-format JSONL.
+
+    Every row a human fixes through the UI becomes a labeled example in the
+    exact shape generate_dataset.py emits — real feedback that can be mixed
+    into the next fine-tune round.
+    """
+    import json
+
+    from fastapi.responses import Response
+
+    lines = [json.dumps({"text": r["markdown"], "department": r["department"],
+                         "doc_type": r["doc_type"]})
+             for r in store.list_corrections()]
+    return Response(
+        content="\n".join(lines) + ("\n" if lines else ""),
+        media_type="application/jsonl",
+        headers={"Content-Disposition":
+                 'attachment; filename="kmrl_corrections.jsonl"'},
+    )
+
+
+@router.patch("/{doc_id}/labels")
+def patch_labels(doc_id: str, patch: LabelPatch):
+    """Fix a wrong classification (human-in-the-loop).
+
+    Updates the store AND every indexed chunk's metadata, so department /
+    doc_type search filters immediately reflect the correction.
+    """
+    if patch.department is None and patch.doc_type is None:
+        raise HTTPException(status_code=422,
+                            detail="nothing to update — send department "
+                                   "and/or doc_type")
+    if patch.department and patch.department not in settings.departments:
+        raise HTTPException(status_code=422,
+                            detail=f"unknown department {patch.department!r}")
+    if patch.doc_type and patch.doc_type not in settings.doc_types:
+        raise HTTPException(status_code=422,
+                            detail=f"unknown doc_type {patch.doc_type!r}")
+
+    doc = store.update_labels(doc_id, patch.department, patch.doc_type)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="document not found")
+
+    from app.pipeline import embed
+    updates = {}
+    if patch.department:
+        updates["department"] = patch.department
+    if patch.doc_type:
+        updates["doc_type"] = patch.doc_type
+    embed.update_doc_metadata(doc_id, updates)
+    return doc
 
 
 @router.get("/{doc_id}")
