@@ -90,8 +90,9 @@ kmrl-mini-project/
 │   │   ├── export_finetune_data.py # dataset -> MLX-LM chat format (Week 6)
 │   │   └── evaluate_classifier.py  # baseline/after accuracy + confusion
 │   └── tests/                 # pytest suite (no LLM needed)
-├── frontend/                  # React + Vite + Tailwind — 4 screens:
-│                              #   Search / Upload / Documents / Organize
+├── frontend/                  # React + Vite + Tailwind — 7 screens:
+│                              #   Search / Ask / Upload / Documents /
+│                              #   Organize / Insights / System
 └── data/
     ├── samples/               # test docs
     ├── archive/               # raw messy input
@@ -106,15 +107,18 @@ kmrl-mini-project/
 |---|---|
 | `POST /upload` | file → convert → classify → summarize → index |
 | `GET /search?q=` | semantic search, grouped per document |
+| `POST /ask` | RAG Q&A: grounded answer with numbered citations |
 | `GET /documents` | list processed docs (filter by dept/type) |
 | `GET /documents/{id}` | full record: summary, key points, markdown |
-| `GET /documents/stats` | archive totals by department/type |
+| `GET /documents/stats` | totals, monthly timeline, confidence, corrections |
 | `POST /organize/plan` | dry-run rename/sort plan for a folder |
 | `POST /organize/apply` | execute the plan (copies, never moves) |
 | `GET /documents/duplicates` | near-duplicate pairs (embedding cosine) |
 | `GET /documents/export.csv` | archive inventory as CSV |
 | `GET /documents/{id}/markdown` | normalized Markdown as a download |
 | `GET /documents/{id}/similar` | related documents by embedding |
+| `PATCH /documents/{id}/labels` | human label fix (store + index metadata) |
+| `GET /documents/corrections/export.jsonl` | corrections as training-format JSONL |
 | `GET /system` | backend/model/adapter/index — proves local-only |
 
 ## The fine-tune loop (Weeks 5–6)
