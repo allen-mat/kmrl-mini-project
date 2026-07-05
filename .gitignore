@@ -31,3 +31,5 @@ dist/
 .DS_Store
 
 data/adapters/*
+data/backups/
+data/inbox/

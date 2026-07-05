@@ -109,6 +109,117 @@ def upcoming_actions():
     return {"actions": items}
 
 
+@router.get("/actions.ics")
+def actions_calendar():
+    """Extracted deadlines as an iCalendar file — import into Outlook or
+    Google Calendar so compliance dates live where staff already look."""
+    import json as _json
+
+    from fastapi.responses import Response
+
+    events = []
+    with store._conn() as c:
+        rows = c.execute(
+            "SELECT doc_id, filename, entities FROM documents "
+            "WHERE entities IS NOT NULL").fetchall()
+    for r in rows:
+        for d in _json.loads(r["entities"] or "{}").get("deadlines", []):
+            date = (d.get("date") or "").replace("-", "")
+            if len(date) != 8 or not date.isdigit():
+                continue
+            what = (d.get("what") or "").replace("\n", " ")
+            events.append(
+                "BEGIN:VEVENT\r\n"
+                f"UID:{r['doc_id']}-{date}@kmrl-docs\r\n"
+                f"DTSTART;VALUE=DATE:{date}\r\n"
+                f"SUMMARY:{what}\r\n"
+                f"DESCRIPTION:From {r['filename']} (KMRL document archive)\r\n"
+                "END:VEVENT")
+    ics = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+           "PRODID:-//KMRL Document Intelligence//EN\r\n"
+           + "\r\n".join(events) + "\r\nEND:VCALENDAR\r\n")
+    return Response(content=ics, media_type="text/calendar",
+                    headers={"Content-Disposition":
+                             'attachment; filename="kmrl_deadlines.ics"'})
+
+
+@router.get("/digest.md")
+def weekly_digest(days: int = Query(7, ge=1, le=90)):
+    """Markdown digest of recent activity per department — new documents and
+    upcoming deadlines. Print it, mail it, or paste it into the weekly note."""
+    import json as _json
+    from datetime import datetime, timedelta, timezone
+
+    from fastapi.responses import Response
+
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    docs = [d for d in store.list_documents(limit=1000)
+            if d["processed_at"] >= cutoff]
+    by_dept: dict = {}
+    for d in docs:
+        by_dept.setdefault(d["department"] or "Uncatalogued", []).append(d)
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    lines = [f"# KMRL archive digest — last {days} days", ""]
+    lines += [f"*Generated {today} · {len(docs)} new document(s)*", ""]
+    for dept in sorted(by_dept):
+        lines.append(f"## {dept}")
+        for d in by_dept[dept]:
+            lines.append(f"- **{d['filename']}** ({d['doc_type']}) — "
+                         f"{d['summary'] or d['subject'] or ''}")
+        lines.append("")
+    upcoming = []
+    with store._conn() as c:
+        for r in c.execute("SELECT filename, entities FROM documents "
+                           "WHERE entities IS NOT NULL").fetchall():
+            for dl in _json.loads(r["entities"] or "{}").get("deadlines", []):
+                if dl.get("date") and dl["date"] >= today:
+                    upcoming.append((dl["date"], dl["what"], r["filename"]))
+    if upcoming:
+        lines.append("## Upcoming deadlines")
+        for date, what, fn in sorted(upcoming):
+            lines.append(f"- **{date}** — {what} *({fn})*")
+    return Response(content="\n".join(lines) + "\n",
+                    media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition":
+                             'attachment; filename="kmrl_digest.md"'})
+
+
+@router.get("/{doc_id}/references")
+def cross_references(doc_id: str):
+    """Documents linked by extracted reference numbers: which docs this one
+    cites, and which docs cite it. The archive becomes a web, not a pile."""
+    import json as _json
+
+    doc = store.get_document(doc_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="document not found")
+    my_refs = set((doc.get("entities") or {}).get("reference_numbers", []))
+
+    cites, cited_by = [], []
+    with store._conn() as c:
+        rows = c.execute(
+            "SELECT doc_id, filename, department, doc_type, entities, markdown "
+            "FROM documents WHERE doc_id != ?", (doc_id,)).fetchall()
+    for r in rows:
+        other_refs = set(_json.loads(r["entities"] or "{}")
+                         .get("reference_numbers", []))
+        summary = {"doc_id": r["doc_id"], "filename": r["filename"],
+                   "department": r["department"], "doc_type": r["doc_type"]}
+        # our ref appears in their refs or text -> they cite us
+        if any(ref and (ref in other_refs or ref in (r["markdown"] or ""))
+               for ref in my_refs):
+            cited_by.append({**summary,
+                             "via": sorted(my_refs & other_refs) or
+                                    sorted(my_refs)[:1]})
+        # their ref appears in our text -> we cite them
+        elif any(ref and ref in (doc.get("markdown") or "")
+                 for ref in other_refs):
+            cites.append({**summary, "via": sorted(other_refs)[:1]})
+    return {"doc_id": doc_id, "references": my_refs and sorted(my_refs) or [],
+            "cites": cites, "cited_by": cited_by}
+
+
 @router.get("/review")
 def review_queue(threshold: float = Query(0.7, ge=0.0, le=1.0)):
     """Documents a human should check: low classifier confidence and not
@@ -152,6 +263,45 @@ def patch_labels(doc_id: str, patch: LabelPatch,
     embed.update_doc_metadata(doc_id, updates)
     auth.audit(user["username"], "labels_fixed", f"{doc_id}: {updates}")
     return doc
+
+
+@router.post("/{doc_id}/noting")
+def draft_noting(doc_id: str, user: dict = auth.Officer):
+    """Draft an office noting sheet for this document — subject, gist,
+    precedents from similar documents, recommended action. A starting
+    point for the officer, generated entirely on this machine."""
+    from app.pipeline import embed
+    from app.pipeline.llm import chat
+
+    doc = store.get_document(doc_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="document not found")
+    if doc.get("kind") == "cad" or not doc.get("markdown"):
+        raise HTTPException(status_code=400,
+                            detail="noting drafts need a text document")
+
+    precedents = embed.similar_to(doc_id, k=3)
+    prec_text = "\n".join(
+        f"- {p.get('filename')} ({p.get('department')}/{p.get('doc_type')}): "
+        f"{(p.get('summary') or '')[:150]}" for p in precedents) or "none"
+
+    draft = chat(
+        f"Document:\n{doc['markdown'][:5000]}\n\n"
+        f"Related earlier documents (precedents):\n{prec_text}\n\n"
+        "Draft the noting sheet.",
+        system=(
+            "You draft file notings for KMRL officers (Indian public-sector "
+            "office format). Produce, in Markdown: **Subject**, **Reference** "
+            "(document refs if present), **Gist** (2-3 sentences), "
+            "**Precedents** (from the related documents, if relevant), "
+            "**Points for consideration** (bullets), and **Recommendation** "
+            "(one clear sentence, may propose 'for approval' / 'for "
+            "information' / 'needs clarification'). Formal, factual, "
+            "nothing invented."),
+        temperature=0.2)
+    auth.audit(user["username"], "noting_draft", doc["filename"])
+    return {"doc_id": doc_id, "noting": draft,
+            "precedents": [p.get("doc_id") for p in precedents]}
 
 
 @router.get("/{doc_id}")

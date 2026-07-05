@@ -96,7 +96,8 @@ def _ocr_pdf(path: Path) -> str:
     for i, page in enumerate(doc):
         pix = page.get_pixmap(dpi=200)
         img = Image.open(io.BytesIO(pix.tobytes("png")))
-        text = pytesseract.image_to_string(img, lang="eng")
+        from app.config import settings
+        text = pytesseract.image_to_string(img, lang=settings.ocr_languages)
         pages_md.append(f"## Page {i + 1}\n\n{text}")
     return "\n\n".join(pages_md)
 
@@ -105,4 +106,6 @@ def _ocr_image(path: Path) -> str:
     import pytesseract
     from PIL import Image
 
-    return pytesseract.image_to_string(Image.open(str(path)), lang="eng")
+    from app.config import settings
+    return pytesseract.image_to_string(Image.open(str(path)),
+                                       lang=settings.ocr_languages)

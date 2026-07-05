@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     # Watch data/inbox and auto-process anything dropped there.
     watch_inbox: bool = True
 
+    # Tesseract language(s) for scanned docs. For Malayalam scans:
+    #   brew install tesseract-lang   then KMRL_OCR_LANGUAGES=eng+mal
+    ocr_languages: str = "eng"
+
     # Optional cross-encoder reranker for search/ask retrieval (local model,
     # ~1 GB download on first use). Empty = disabled, lexical hybrid only.
     reranker_model: str = ""
