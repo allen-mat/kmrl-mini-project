@@ -11,8 +11,14 @@ export default function DocumentsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const [dupes, setDupes] = useState(null);
+
   useEffect(() => {
     api.stats().then(setStats).catch(() => {});
+    api
+      .duplicates()
+      .then((r) => setDupes(r.pairs))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -61,6 +67,32 @@ export default function DocumentsScreen() {
               {Object.keys(stats.by_doc_type).length}
             </div>
             <div className="text-xs text-ink/50">document types</div>
+          </div>
+        </div>
+      )}
+
+      {dupes?.length > 0 && (
+        <div className="mb-5 rounded-xl border border-accent/40 bg-accent/5 p-4">
+          <div className="mb-2 text-sm font-bold uppercase tracking-wide text-ink/70">
+            ⚠ Possible duplicates ({dupes.length} pair
+            {dupes.length > 1 ? "s" : ""})
+          </div>
+          <div className="space-y-1.5">
+            {dupes.map((p, i) => (
+              <div
+                key={i}
+                className="flex flex-wrap items-center gap-2 text-sm"
+              >
+                <span className="font-medium">{p.documents[0].filename}</span>
+                <span className="text-ink/40">≈</span>
+                <span className="font-medium">{p.documents[1].filename}</span>
+                <Badge tone="amber">{(p.score * 100).toFixed(0)}% similar</Badge>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 text-xs text-ink/50">
+            Exact copies are deduplicated automatically — these are
+            near-duplicates (re-scans, revisions) worth a human look.
           </div>
         </div>
       )}

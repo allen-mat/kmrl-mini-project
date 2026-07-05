@@ -101,3 +101,37 @@ def test_slug_strips_special_chars():
     cls = dict(CLS, subject="Fire & Safety @ Aluva [URGENT]")
     name = organize.proposed_name(cls, Path("x.pdf"))
     assert "&" not in name and "@" not in name and "[" not in name
+
+
+# ---------- duplicate detection ----------
+
+def test_duplicate_pairs_finds_identical_vectors():
+    from app.pipeline.embed import _duplicate_pairs
+    vecs = {
+        "a": [1.0, 0.0, 0.0],
+        "b": [1.0, 0.001, 0.0],   # near-identical to a
+        "c": [0.0, 1.0, 0.0],     # orthogonal
+    }
+    pairs = _duplicate_pairs(vecs, threshold=0.95)
+    assert len(pairs) == 1
+    assert {pairs[0]["a"], pairs[0]["b"]} == {"a", "b"}
+    assert pairs[0]["score"] > 0.99
+
+
+def test_duplicate_pairs_sorted_and_thresholded():
+    from app.pipeline.embed import _duplicate_pairs
+    vecs = {
+        "x": [1.0, 0.0],
+        "y": [1.0, 0.1],
+        "z": [1.0, 0.35],
+    }
+    pairs = _duplicate_pairs(vecs, threshold=0.9)
+    scores = [p["score"] for p in pairs]
+    assert scores == sorted(scores, reverse=True)
+    assert all(s >= 0.9 for s in scores)
+
+
+def test_duplicate_pairs_empty_and_single():
+    from app.pipeline.embed import _duplicate_pairs
+    assert _duplicate_pairs({}, 0.9) == []
+    assert _duplicate_pairs({"only": [1.0, 0.0]}, 0.9) == []

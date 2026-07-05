@@ -156,3 +156,61 @@ def similar_to(doc_id: str, k: int = 4) -> list[dict]:
         if len(seen) >= k:
             break
     return list(seen.values())
+
+
+def _duplicate_pairs(doc_vecs: dict[str, list[float]],
+                     threshold: float) -> list[dict]:
+    """Pairwise cosine over doc-level vectors; pure so tests can hit it."""
+    import numpy as np
+
+    ids = list(doc_vecs)
+    if len(ids) < 2:
+        return []
+    mat = np.asarray([doc_vecs[i] for i in ids], dtype=float)
+    mat = mat / np.clip(np.linalg.norm(mat, axis=1, keepdims=True), 1e-9, None)
+    sims = mat @ mat.T
+    pairs = []
+    for i in range(len(ids)):
+        for j in range(i + 1, len(ids)):
+            score = float(sims[i, j])
+            if score >= threshold:
+                pairs.append({"a": ids[i], "b": ids[j],
+                              "score": round(score, 4)})
+    pairs.sort(key=lambda p: -p["score"])
+    return pairs
+
+
+def find_duplicates(threshold: float = 0.9) -> list[dict]:
+    """Likely duplicate / near-duplicate document pairs across the archive.
+
+    A messy archive accumulates re-uploads, scans of the same circular, and
+    renamed copies. Exact copies are already deduplicated by content-hash doc
+    ids, so anything this finds is a NEAR duplicate: same document at a
+    different scan quality, a revised copy, etc. Each document is represented
+    by the mean of its chunk embeddings.
+    """
+    import numpy as np
+
+    col = _collection()
+    data = col.get(include=["embeddings", "metadatas"])
+    vec_sum: dict[str, "np.ndarray"] = {}
+    counts: dict[str, int] = {}
+    meta_by_doc: dict[str, dict] = {}
+    for emb, meta in zip(data["embeddings"], data["metadatas"]):
+        d = meta.get("doc_id")
+        if not d:
+            continue
+        v = np.asarray(emb, dtype=float)
+        vec_sum[d] = vec_sum.get(d, 0) + v
+        counts[d] = counts.get(d, 0) + 1
+        meta_by_doc.setdefault(d, {
+            "doc_id": d,
+            "filename": meta.get("filename"),
+            "department": meta.get("department"),
+            "doc_type": meta.get("doc_type"),
+        })
+
+    doc_vecs = {d: (vec_sum[d] / counts[d]).tolist() for d in vec_sum}
+    return [{"score": p["score"],
+             "documents": [meta_by_doc[p["a"]], meta_by_doc[p["b"]]]}
+            for p in _duplicate_pairs(doc_vecs, threshold)]
