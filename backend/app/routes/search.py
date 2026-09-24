@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Query
 
 from app import store
-from app.pipeline import embed
+from app.pipeline import rank
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -14,10 +14,11 @@ def search(q: str = Query(..., description="natural-language query"),
            doc_type: str | None = Query(None)):
     """Top-k matching chunks, grouped per document with its stored record.
 
-    Distance is cosine distance (lower = closer); `score` flips it so the UI
-    can show "higher = better".
+    Goes through the full hybrid ranker (vector ∪ BM25 + rerank) — the same
+    retrieval /ask uses — not raw vector search. `score` is 0-1,
+    higher = better.
     """
-    hits = embed.search(q, k=k, department=department, doc_type=doc_type)
+    hits = rank.retrieve(q, k=k, department=department, doc_type=doc_type)
 
     docs: dict[str, dict] = {}
     for hit in hits:
@@ -30,7 +31,7 @@ def search(q: str = Query(..., description="natural-language query"),
             "best_score": None,
             "snippets": [],
         })
-        score = round(1 - hit["distance"], 4)
+        score = round(hit["score"], 4)
         entry["snippets"].append({
             "text": hit["text"][:500], "score": score,
         })

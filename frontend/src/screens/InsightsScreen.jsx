@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, BASE } from "../api";
-import { ErrorBox, Spinner } from "./ui";
+import { ErrorBox, Mono, PageHeader, Spinner } from "./ui";
 
 function StatTile({ value, label, sub }) {
   return (
     <div className="rounded-xl border border-ink/10 bg-surface p-4">
-      <div className="text-2xl font-bold text-brand">{value}</div>
+      <Mono className="text-2xl font-medium text-brand">{value}</Mono>
       <div className="text-xs text-ink/50">{label}</div>
       {sub && <div className="mt-0.5 text-[11px] text-ink/40">{sub}</div>}
     </div>
@@ -97,7 +97,7 @@ function ActionsFeed() {
       <div className="space-y-1.5">
         {actions.slice(0, 8).map((a, i) => (
           <div key={i} className="flex items-baseline gap-2 text-sm">
-            <span className="shrink-0 font-semibold text-amber-700 dark:text-amber-300">
+            <span className="shrink-0 font-mono text-xs font-semibold text-amber-700 dark:text-amber-300">
               {a.date || "no date"}
             </span>
             <span className="min-w-0 truncate text-ink/80">{a.what}</span>
@@ -129,40 +129,41 @@ export default function InsightsScreen() {
 
   return (
     <div>
-      <div className="mb-1 flex items-center justify-between gap-3">
-        <h2 className="text-2xl font-bold">Archive insights</h2>
-        <div className="flex shrink-0 gap-2">
-        <a
-          href={`${BASE}/documents/actions.ics`}
-          download
-          className="rounded-lg border border-ink/15 px-3 py-1.5 text-xs font-semibold text-ink/60 hover:border-brand hover:text-brand"
-          title="Import extracted deadlines into Outlook / Google Calendar"
-        >
-          📅 Calendar (.ics)
-        </a>
-        <a
-          href={`${BASE}/documents/digest.md`}
-          download
-          className="rounded-lg border border-ink/15 px-3 py-1.5 text-xs font-semibold text-ink/60 hover:border-brand hover:text-brand"
-          title="Markdown digest of the last 7 days per department"
-        >
-          🗞 Weekly digest
-        </a>
-        {stats.corrected > 0 && (
-          <a
-            href={`${BASE}/documents/corrections/export.jsonl`}
-            download
-            className="shrink-0 rounded-lg border border-brand px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand/5"
-          >
-            ↓ Corrections (JSONL)
-          </a>
-        )}
-        </div>
-      </div>
-      <p className="mb-5 text-sm text-ink/60">
+      <PageHeader
+        title="Archive insights"
+        actions={
+          <>
+            <a
+              href={`${BASE}/documents/actions.ics`}
+              download
+              className="rounded-lg border border-ink/15 px-3 py-1.5 text-xs font-semibold text-ink/60 hover:border-brand hover:text-brand"
+              title="Import extracted deadlines into Outlook / Google Calendar"
+            >
+              📅 Calendar (.ics)
+            </a>
+            <a
+              href={`${BASE}/documents/digest.md`}
+              download
+              className="rounded-lg border border-ink/15 px-3 py-1.5 text-xs font-semibold text-ink/60 hover:border-brand hover:text-brand"
+              title="Markdown digest of the last 7 days per department"
+            >
+              🗞 Weekly digest
+            </a>
+            {stats.corrected > 0 && (
+              <a
+                href={`${BASE}/documents/corrections/export.jsonl`}
+                download
+                className="rounded-lg border border-brand px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand/5"
+              >
+                ↓ Corrections (JSONL)
+              </a>
+            )}
+          </>
+        }
+      >
         What's in the archive, how confident the classifier was, and where a
         human should look first.
-      </p>
+      </PageHeader>
 
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile value={stats.total} label="documents indexed" />

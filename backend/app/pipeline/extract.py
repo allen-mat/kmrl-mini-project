@@ -27,16 +27,15 @@ _EMPTY = {"reference_numbers": [], "dates": [], "deadlines": [],
           "amounts": [], "addressed_to": []}
 
 
-def extract_entities(markdown: str) -> dict:
-    """LLM pass -> validated entity dict (never raises, degrades to empty)."""
-    text = markdown[:6000]
-    try:
-        raw = chat_json(f"Document:\n\n{text}\n\nExtract the metadata JSON.",
-                        system=_SYSTEM)
-    except Exception:
-        return dict(_EMPTY)
+def clean_entities(raw: dict) -> dict:
+    """Validate/truncate a raw entity dict into the canonical shape.
 
+    Shared by the standalone extractor below and by the combined
+    summarize-and-extract call in summarize.py.
+    """
     out = dict(_EMPTY)
+    if not isinstance(raw, dict):
+        return out
     for key in out:
         val = raw.get(key)
         if isinstance(val, list):
@@ -48,6 +47,17 @@ def extract_entities(markdown: str) -> dict:
             else:
                 out[key] = [str(v)[:80] for v in val if v][:10]
     return out
+
+
+def extract_entities(markdown: str) -> dict:
+    """LLM pass -> validated entity dict (never raises, degrades to empty)."""
+    text = markdown[:6000]
+    try:
+        raw = chat_json(f"Document:\n\n{text}\n\nExtract the metadata JSON.",
+                        system=_SYSTEM)
+    except Exception:
+        return dict(_EMPTY)
+    return clean_entities(raw)
 
 
 def detect_language(text: str) -> str:

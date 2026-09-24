@@ -1,15 +1,20 @@
-"""Hybrid retrieval: vector similarity + lexical overlap (+ optional
-cross-encoder rerank).
+"""Hybrid retrieval: vector search ∪ BM25 lexical search, blended scoring,
+then a cross-encoder rerank.
 
 Pure vector search misses exact identifiers (reference numbers, names,
 amounts) that metro documents are full of; pure keyword search misses
-paraphrase. Blending both — cheaply, no extra model — measurably improves
-grounding for /ask. If `KMRL_RERANKER_MODEL` names a local cross-encoder
-(e.g. BAAI/bge-reranker-base) it re-scores the blended shortlist for another
-quality step, still fully on-device.
+paraphrase. Earlier versions only *re-scored* vector hits with a lexical
+overlap — so a chunk the vector search missed entirely could never surface.
+Now BM25 runs as a first-class candidate source over the whole corpus and
+its hits join the pool.
+
+The cross-encoder (settings.reranker_model, local) reads query+chunk
+together and re-scores the shortlist — the biggest single quality lever.
+Set KMRL_RERANKER_MODEL="" to fall back to the blended score alone.
 """
 import re
 
+from app import store
 from app.config import settings
 from app.pipeline import embed
 
@@ -20,9 +25,25 @@ _STOP = {"the", "and", "for", "with", "about", "what", "which", "were",
 
 _RERANKER = None
 
+# BM25 index over every chunk, rebuilt whenever the index changes. Keyed on
+# an explicit write counter, not on chunk_count(): re-processing a document
+# deletes and re-adds its chunks under the SAME ids, so both the count and
+# the id set come back identical while the text underneath has changed. Only
+# a write counter catches an edit that happens to preserve the chunk count —
+# otherwise the lexical half of retrieval serves the old document forever.
+_BM25: dict = {"key": None, "index": None, "ids": []}
+
+# Cross-encoding is ~linear in pool size on CPU; rerank only this many of
+# the best blended candidates so /ask stays interactive.
+_RERANK_POOL = 24
+
+
+def _tokens(text: str) -> list[str]:
+    return [w.lower() for w in _WORD.findall(text) if w.lower() not in _STOP]
+
 
 def _keywords(text: str) -> set[str]:
-    return {w.lower() for w in _WORD.findall(text)} - _STOP
+    return set(_tokens(text))
 
 
 def _lexical(query_kw: set[str], chunk: str) -> float:
@@ -32,23 +53,76 @@ def _lexical(query_kw: set[str], chunk: str) -> float:
     return len(query_kw & chunk_kw) / len(query_kw)
 
 
+def _bm25_index():
+    key = embed.index_version()
+    if _BM25["key"] != key:
+        from rank_bm25 import BM25Okapi
+
+        ids, texts = embed.corpus()
+        _BM25["key"] = key
+        _BM25["ids"] = ids
+        _BM25["index"] = BM25Okapi([_tokens(t) for t in texts]) if ids else None
+    return _BM25["index"], _BM25["ids"]
+
+
+def _bm25_ids(query: str, n: int = 10) -> list[str]:
+    """Chunk ids of the top-n BM25 matches (positive scores only)."""
+    index, ids = _bm25_index()
+    toks = _tokens(query)
+    if index is None or not toks:
+        return []
+    scores = index.get_scores(toks)
+    order = sorted(range(len(ids)), key=lambda i: scores[i], reverse=True)
+    return [ids[i] for i in order[:n] if scores[i] > 0]
+
+
 def _cross_encode(query: str, hits: list[dict]) -> list[dict]:
     global _RERANKER
     if _RERANKER is None:
         from sentence_transformers import CrossEncoder
         _RERANKER = CrossEncoder(settings.reranker_model)
     scores = _RERANKER.predict([(query, h["text"]) for h in hits])
+    import math
     for h, s in zip(hits, scores):
-        h["score"] = float(s)
+        # sigmoid: raw logits -> (0, 1), so the UI's "higher = better" score
+        # stays on the same scale with or without the reranker
+        h["score"] = 1.0 / (1.0 + math.exp(-float(s)))
     return hits
 
 
 def retrieve(query: str, k: int = 6, department: str | None = None,
              doc_type: str | None = None) -> list[dict]:
-    """Top-k chunks by blended score. Over-fetches from the vector index,
-    rescoring 3x candidates so lexical matches can climb."""
-    hits = embed.search(query, k=min(k * 3, 20),
-                        department=department, doc_type=doc_type)
+    """Top-k chunks: vector ∪ BM25 candidates, blended score, reranked."""
+    # A reranker fixes ordering, so give it a wide pool to order.
+    pool = min(k * 5, 50) if settings.reranker_model else min(k * 3, 20)
+    hits = embed.search(query, k=pool, department=department,
+                        doc_type=doc_type)
+
+    # Union in lexical candidates the vector search missed entirely —
+    # this is what rescues exact-identifier queries (ref numbers, amounts).
+    seen = {f"{h['metadata'].get('doc_id')}::{h['metadata'].get('chunk')}"
+            for h in hits}
+    extra = [cid for cid in _bm25_ids(query, n=10) if cid not in seen]
+    if extra:
+        import numpy as np
+
+        q_emb = np.asarray(embed.embed_query(query))
+        for ch in embed.fetch_chunks(extra):
+            meta = ch["metadata"]
+            if department and meta.get("department") != department:
+                continue
+            if doc_type and meta.get("doc_type") != doc_type:
+                continue
+            # same scale as chroma's cosine distance (vectors normalized)
+            dist = 1.0 - float(q_emb @ np.asarray(ch["embedding"]))
+            hits.append({"text": ch["text"], "metadata": meta,
+                         "distance": dist})
+
+    if not hits:
+        return []
+
+    visible = store.visible_doc_ids()
+    hits = [h for h in hits if h["metadata"].get("doc_id") in visible]
     if not hits:
         return []
 
@@ -56,11 +130,11 @@ def retrieve(query: str, k: int = 6, department: str | None = None,
     for h in hits:
         vec_sim = 1.0 - h["distance"]          # chroma cosine distance
         h["score"] = 0.7 * vec_sim + 0.3 * _lexical(q_kw, h["text"])
+    hits.sort(key=lambda h: h["score"], reverse=True)
 
     if settings.reranker_model:
-        hits = _cross_encode(query, hits)
-
-    hits.sort(key=lambda h: h["score"], reverse=True)
+        hits = _cross_encode(query, hits[:_RERANK_POOL])
+        hits.sort(key=lambda h: h["score"], reverse=True)
 
     # At most 2 chunks per document, so one long doc can't crowd out the rest.
     out, per_doc = [], {}

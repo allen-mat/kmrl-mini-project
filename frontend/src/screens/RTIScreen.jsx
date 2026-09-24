@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Badge, ErrorBox, Spinner } from "./ui";
+import { Badge, ErrorBox, PageHeader, Spinner } from "./ui";
 
 export default function RTIScreen() {
   const [text, setText] = useState("");
@@ -24,12 +24,11 @@ export default function RTIScreen() {
 
   return (
     <div>
-      <h2 className="mb-1 text-2xl font-bold">RTI response helper</h2>
-      <p className="mb-5 text-sm text-ink/60">
+      <PageHeader title="RTI response helper">
         Paste a Right-to-Information request. The system searches the archive
         and drafts a point-wise response with citations — a starting point for
         the Public Information Officer, generated entirely on this machine.
-      </p>
+      </PageHeader>
 
       <form onSubmit={draft} className="mb-5">
         <textarea

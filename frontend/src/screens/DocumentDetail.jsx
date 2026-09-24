@@ -106,7 +106,7 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
         ← All documents
       </button>
       <div className="rounded-xl border border-ink/10 bg-surface p-6 shadow-sm">
-        <h2 className="mb-2 text-xl font-bold">{doc.filename}</h2>
+        <h2 className="mb-2 font-display text-xl font-bold">{doc.filename}</h2>
         <div className="mb-4 flex flex-wrap items-center gap-1.5">
           {doc.kind === "cad" ? (
             <Badge tone="amber">CAD · catalogued, never converted</Badge>

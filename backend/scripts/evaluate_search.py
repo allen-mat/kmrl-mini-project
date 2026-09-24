@@ -15,8 +15,21 @@ relevance test, not string matching.
 Reports doc-level hit@1 / hit@3 / hit@5 and MRR. Use --size/--overlap to
 compare chunking configurations ("tune embeddings/chunking" roadmap item).
 
+TWO MODES, and the difference matters:
+
+  --mode vector    (default) pure dense retrieval, nothing else. Isolates the
+                   embedder and the chunker, so a chunking sweep measures the
+                   chunker rather than the reranker's ability to paper over it.
+  --mode pipeline  the retrieval the APP actually performs: query prefix,
+                   BM25 union, blended scoring, cross-encoder rerank.
+
+Any number you quote as "search accuracy" must come from --mode pipeline.
+The stored `search_baseline.json` predates the hybrid/rerank work and was
+measured in vector mode, so it describes a code path the app no longer takes.
+
 Usage:
-    python scripts/evaluate_search.py                       # app defaults
+    python scripts/evaluate_search.py --mode pipeline       # the real number
+    python scripts/evaluate_search.py                       # embedder only
     python scripts/evaluate_search.py --size 600 --overlap 75 --label search_600
 """
 import argparse
@@ -28,6 +41,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import settings  # noqa: E402
+from app.pipeline import embed as embed_mod  # noqa: E402
 from app.pipeline.embed import _chunk, _embedder  # noqa: E402
 
 DATASET_DIR = Path(settings.samples_dir).parent / "dataset"
@@ -74,10 +88,51 @@ def rank_of_target(coll, query: str, target: str, k: int = 20) -> int | None:
     return None
 
 
+def rank_of_target_pipeline(query: str, target: str, k: int = 20) -> int | None:
+    """Same measurement, but through rank.retrieve() — the app's real path.
+
+    Everything downstream of the vector query (BM25 union, blend, rerank)
+    only exists in that function, so measuring around it reports on code the
+    users never touch.
+    """
+    from app.pipeline import rank
+
+    hits = rank.retrieve(query, k=k)
+    seen: list[str] = []
+    for h in hits:
+        d = h["metadata"]["doc_id"]
+        if d not in seen:
+            seen.append(d)
+        if d == target:
+            return seen.index(d) + 1
+    return None
+
+
+def install_ephemeral(coll, docs: dict[str, dict]) -> None:
+    """Point the pipeline's singletons at the eval's throwaway collection.
+
+    rank.retrieve() reads the app's persistent index and filters by the
+    documents SQLite says are visible. For an eval neither is right, so both
+    are redirected here — the alternative is polluting the real archive with
+    synthetic training documents.
+    """
+    from app import store
+    from app.pipeline import rank
+
+    embed_mod._collection.cache_clear()
+    embed_mod._collection = lambda: coll
+    store.visible_doc_ids = lambda: set(docs)
+    rank._BM25.update({"key": None, "index": None, "ids": []})
+    embed_mod.index_version = lambda: 1
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--size", type=int, default=1200, help="chunk size (chars)")
     ap.add_argument("--overlap", type=int, default=150, help="chunk overlap (chars)")
+    ap.add_argument("--mode", choices=("vector", "pipeline"), default="vector",
+                    help="vector = embedder only; pipeline = the app's real "
+                         "hybrid + rerank retrieval")
     ap.add_argument("--label", default="search_baseline")
     args = ap.parse_args()
 
@@ -86,14 +141,18 @@ def main() -> None:
     docs = load_corpus()
     coll, n_chunks = build_index(docs, args.size, args.overlap)
     print(f"Indexed {len(docs)} docs / {n_chunks} chunks "
-          f"(size={args.size}, overlap={args.overlap})")
+          f"(size={args.size}, overlap={args.overlap}, mode={args.mode})")
+    if args.mode == "pipeline":
+        install_ephemeral(coll, docs)
 
     hits = {1: 0, 3: 0, 5: 0}
     rr_sum = 0.0
     misses = []
     for i, q in enumerate(queries):
         target = f"test:{q['target']}"
-        rank = rank_of_target(coll, q["query"], target)
+        rank = (rank_of_target_pipeline(q["query"], target)
+                if args.mode == "pipeline"
+                else rank_of_target(coll, q["query"], target))
         for k in hits:
             hits[k] += (rank is not None and rank <= k)
         rr_sum += (1 / rank) if rank else 0
@@ -106,7 +165,10 @@ def main() -> None:
     result = {
         "label": args.label,
         "timestamp": datetime.now(timezone.utc).isoformat(),
+        "mode": args.mode,
         "embed_model": settings.embed_model,
+        "reranker_model": settings.reranker_model if args.mode == "pipeline"
+                          else None,
         "chunk_size": args.size,
         "chunk_overlap": args.overlap,
         "n_docs": len(docs),

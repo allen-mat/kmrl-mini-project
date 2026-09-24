@@ -1,12 +1,46 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Badge, ErrorBox, Spinner } from "./ui";
+import {
+  Badge,
+  ErrorBox,
+  PageHeader,
+  SectionCard,
+  Spinner,
+  StatCard,
+} from "./ui";
+
+const POLL_MS = 2000;
+
+// The upload endpoint now returns immediately; the full record arrives later
+// via GET /documents/{id}. Map that flat store row back to the shape the
+// result cards render.
+function toRecord(doc) {
+  if (doc.kind === "cad") {
+    return {
+      doc_id: doc.doc_id,
+      filename: doc.filename,
+      kind: "cad",
+      ...(doc.cad_meta || {}),
+    };
+  }
+  return {
+    doc_id: doc.doc_id,
+    filename: doc.filename,
+    kind: "document",
+    chunks_indexed: doc.chunks,
+    classification: {
+      department: doc.department,
+      doc_type: doc.doc_type,
+      date: doc.date,
+      confidence: doc.confidence ?? 0,
+    },
+    summary: { summary: doc.summary, key_points: doc.key_points || [] },
+  };
+}
 
 export default function UploadScreen() {
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(null); // {done, total, current}
-  const [record, setRecord] = useState(null);
-  const [batch, setBatch] = useState([]); // completed records this session
+  // {key, doc_id, filename, status: 'processing'|'ready'|'error', record?, error?}
+  const [items, setItems] = useState([]);
   const [error, setError] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef(null);
@@ -14,79 +48,138 @@ export default function UploadScreen() {
   async function handleFiles(fileList) {
     const files = Array.from(fileList || []).filter(Boolean);
     if (!files.length) return;
-    setBusy(true);
     setError(null);
-    setRecord(null);
-    for (let i = 0; i < files.length; i++) {
-      setProgress({ done: i, total: files.length, current: files[i].name });
+    for (const f of files) {
       try {
-        const rec = await api.upload(files[i]);
-        setRecord(rec);
-        setBatch((b) => [rec, ...b]);
+        const res = await api.upload(f); // fast: processing runs server-side
+        setItems((xs) => [
+          {
+            key: `${res.doc_id}-${Date.now()}`,
+            doc_id: res.doc_id,
+            filename: res.filename,
+            status: "processing",
+          },
+          ...xs,
+        ]);
       } catch (err) {
-        setError(`${files[i].name}: ${err.message}`);
+        setError(`${f.name}: ${err.message}`);
       }
     }
-    setProgress(null);
-    setBusy(false);
   }
+
+  // Poll in-flight uploads until the pipeline marks them ready or failed.
+  useEffect(() => {
+    if (!items.some((i) => i.status === "processing")) return;
+    const t = setInterval(async () => {
+      const next = await Promise.all(
+        items.map(async (i) => {
+          if (i.status !== "processing") return i;
+          try {
+            const doc = await api.document(i.doc_id);
+            if (doc.status === "ready")
+              return { ...i, status: "ready", record: toRecord(doc) };
+            if (doc.status === "error")
+              return { ...i, status: "error", error: doc.error };
+          } catch {
+            /* transient — keep polling */
+          }
+          return i;
+        })
+      );
+      setItems(next);
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, [items]);
+
+  const processing = items.filter((i) => i.status === "processing").length;
+  const record = items.find((i) => i.status === "ready")?.record ?? null;
 
   return (
     <div>
-      <h2 className="mb-1 text-2xl font-bold">Upload a document</h2>
-      <p className="mb-5 text-sm text-ink/60">
-        Runs the full pipeline locally: convert → classify → summarize → index.
-        CAD files are catalogued, never converted.
-      </p>
+      <PageHeader title="Upload documents" eyebrow="Ingestion">
+        Files are accepted instantly; the pipeline (convert → classify →
+        summarize → index) runs in the background on this machine. You can
+        keep working — results appear below as they finish.
+      </PageHeader>
 
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragOver(false);
-          handleFiles(e.dataTransfer.files);
-        }}
-        onClick={() => inputRef.current?.click()}
-        className={`mb-6 cursor-pointer rounded-2xl border-2 border-dashed p-12 text-center transition-colors ${
-          dragOver
-            ? "border-brand bg-brand/5"
-            : "border-ink/15 bg-surface hover:border-brand/50"
-        }`}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => handleFiles(e.target.files)}
-        />
-        <div className="mb-1 text-3xl">📄</div>
-        <div className="font-semibold">
-          Drop files here, or click to choose
-        </div>
-        <div className="mt-1 text-xs text-ink/50">
-          PDF · DOCX · XLSX · scans/images · email · DXF/DWG — multiple files
-          supported
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.85fr)]">
+        <SectionCard
+          title="Drop files into the queue"
+          eyebrow="Upload bay"
+          description="Officers can add multiple files at once. Processing continues in the background while you browse the archive."
+        >
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              handleFiles(e.dataTransfer.files);
+            }}
+            onClick={() => inputRef.current?.click()}
+            className={`cursor-pointer rounded-[1.75rem] border-2 border-dashed px-6 py-12 text-center transition-colors ${
+              dragOver
+                ? "border-brand bg-brand/6"
+                : "border-ink/12 bg-paper/72 hover:border-brand/35"
+            }`}
+          >
+            <input
+              ref={inputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => handleFiles(e.target.files)}
+            />
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-brand/18 bg-brand/8 font-display text-xl font-bold text-brand">
+              IN
+            </div>
+            <div className="font-display text-xl font-bold">
+              Drop files here, or click to choose
+            </div>
+            <div className="mx-auto mt-2 max-w-xl text-sm leading-6 text-ink/56">
+              PDF, DOCX, XLSX, scans/images, email, DXF, and DWG are supported.
+              Files are queued immediately, then processed one by one.
+            </div>
+          </div>
+        </SectionCard>
+
+        <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-1">
+          <StatCard
+            value={items.length}
+            label="uploads this session"
+            tone="plain"
+          />
+          <StatCard
+            value={processing}
+            label="currently processing"
+            tone="amber"
+          />
+          <StatCard
+            value={items.filter((i) => i.status === "ready").length}
+            label="completed"
+            tone="teal"
+          />
         </div>
       </div>
 
-      {busy && (
+      {processing > 0 && (
         <Spinner
-          label={
-            progress
-              ? `processing ${progress.current} (${progress.done + 1}/${progress.total}) — converting, classifying, summarizing, indexing…`
-              : "processing on-device…"
-          }
+          label={`processing ${processing} document${
+            processing > 1 ? "s" : ""
+          } in the background — converting, classifying, summarizing, indexing…`}
         />
       )}
       {error && <ErrorBox message={error} />}
 
       {record && record.kind === "document" && (
-        <div className="rounded-xl border border-ink/10 bg-surface p-6 shadow-sm">
+        <SectionCard
+          title="Latest processed document"
+          eyebrow="Ready"
+          className="mt-5"
+        >
           <div className="mb-3 flex items-center justify-between">
             <div className="font-semibold">{record.filename}</div>
             <Badge tone="plain">{record.chunks_indexed} chunks indexed</Badge>
@@ -117,11 +210,15 @@ export default function UploadScreen() {
               </ul>
             </>
           )}
-        </div>
+        </SectionCard>
       )}
 
       {record && record.kind === "cad" && (
-        <div className="rounded-xl border border-accent/40 bg-accent/5 p-6">
+        <SectionCard
+          title="Latest processed drawing"
+          eyebrow="CAD handling"
+          className="mt-5 border-accent/30 bg-accent/6"
+        >
           <div className="mb-2 font-semibold">{record.filename}</div>
           <p className="mb-3 text-sm text-ink/70">
             Engineering drawing detected — <strong>catalogued, not
@@ -135,35 +232,43 @@ export default function UploadScreen() {
               {record.text_entities?.length ?? 0} text annotations
             </Badge>
           </div>
-        </div>
+        </SectionCard>
       )}
 
-      {batch.length > 1 && (
-        <div className="mt-6">
-          <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-brand">
-            Processed this session
-          </h3>
-          <div className="overflow-hidden rounded-xl border border-ink/10 bg-surface">
-            {batch.map((r, i) => (
+      {items.length > 0 && (
+        <SectionCard
+          title="Uploads this session"
+          eyebrow="Queue activity"
+          className="mt-6 overflow-hidden p-0"
+        >
+            {items.map((i) => (
               <div
-                key={`${r.doc_id}-${i}`}
-                className="flex items-center justify-between border-b border-ink/5 px-4 py-2.5 text-sm last:border-0"
+                key={i.key}
+                className="flex flex-col gap-2 border-t border-ink/6 px-4 py-3 text-sm first:border-t-0 sm:flex-row sm:items-center sm:justify-between"
               >
-                <span className="truncate font-medium">{r.filename}</span>
-                <span className="flex shrink-0 gap-1.5">
-                  {r.kind === "cad" ? (
+                <span className="truncate font-medium">{i.filename}</span>
+                <span className="flex shrink-0 flex-wrap gap-1.5">
+                  {i.status === "processing" && (
+                    <Badge tone="plain">processing…</Badge>
+                  )}
+                  {i.status === "error" && (
+                    <Badge tone="amber">failed · {i.error || "error"}</Badge>
+                  )}
+                  {i.status === "ready" && i.record?.kind === "cad" && (
                     <Badge tone="amber">CAD · catalogued</Badge>
-                  ) : (
+                  )}
+                  {i.status === "ready" && i.record?.kind === "document" && (
                     <>
-                      <Badge>{r.classification.department}</Badge>
-                      <Badge tone="amber">{r.classification.doc_type}</Badge>
+                      <Badge>{i.record.classification.department}</Badge>
+                      <Badge tone="amber">
+                        {i.record.classification.doc_type}
+                      </Badge>
                     </>
                   )}
                 </span>
               </div>
             ))}
-          </div>
-        </div>
+        </SectionCard>
       )}
     </div>
   );

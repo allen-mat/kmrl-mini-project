@@ -176,12 +176,85 @@ KMRL_LLM_BACKEND=mlx KMRL_MLX_ADAPTER_PATH=data/adapters/hard_v2 \
 ## Search relevance (Week 7)
 
 ```bash
-python scripts/evaluate_search.py        # 21 curated queries, hit@k + MRR
+python scripts/evaluate_search.py --mode pipeline   # the number to quote
+python scripts/evaluate_search.py                   # embedder/chunker only
 ```
 
-Uses the same chunker/embedder as the app against an ephemeral index.
-Current numbers on the frozen set: **95.2% hit@1, 100% hit@3, MRR 0.976**
-(default 1200/150 chunking; 600-char chunks drop to 85.7% hit@1).
+Two modes, because they answer different questions. `--mode pipeline` runs the
+retrieval the app actually performs (query prefix → vector ∪ BM25 → blend →
+cross-encoder rerank). Plain `--mode vector` isolates the embedder and
+chunker, which is what you want when sweeping chunk sizes.
+
+Measured on the frozen 21-query set (42 docs):
+
+| | hit@1 | hit@3 | MRR |
+|---|---|---|---|
+| vector only | 85.7% | 100% | 0.921 |
+| **full pipeline** | **90.5%** | **100%** | **0.952** |
+
+The hybrid + rerank stack is worth about one document out of 21 here — a real
+but unproven gain, since one document is well inside the noise of a 21-query
+set. Do not read it as validation of the reranker; read it as "this test set
+is too small to validate anything", and grow the query set before tuning
+retrieval further.
+
+> An earlier README quoted **95.2% hit@1**. That number was measured in
+> vector-only mode against the *pre-overhaul* chunker and no longer
+> reproduces on this code (the same mode now scores 85.7%). It has been
+> replaced above rather than carried forward.
+
+## Choosing a model
+
+```bash
+python scripts/compare_models.py                     # default candidates
+python scripts/compare_models.py --models a b c      # your own shortlist
+```
+
+Runs the frozen test set through several models back-to-back and reports
+accuracy *and* median latency together, because model choice is a two-axis
+decision. Every score comes with a 95% Wilson interval — on a 21-document set
+one document is 4.8 points, so two models that look separated usually are not.
+
+Measured on this M4 Air (16 GB), thinking disabled, schema-constrained, on the
+frozen 21-document test set:
+
+| model | dept | doc type | joint | 95% CI (joint) | median s/doc | disk |
+|---|---|---|---|---|---|---|
+| **qwen3:8b** | **100.0%** | 90.5% | **90.5%** | 71–97% | 5.06 | 5.2 GB |
+| qwen3:4b | 90.5% | **95.2%** | 85.7% | 65–95% | 6.79 | 2.5 GB |
+| qwen2.5:7b-instruct *(previous default)* | 85.7% | 95.2% | 81.0% | 60–92% | 4.56 | 4.7 GB |
+| granite4.2:3b | 76.2% | 85.7% | 61.9% | 41–79% | 2.68 | 2.2 GB |
+
+**The result worth reading twice:** base `qwen3:8b` scores 100.0 / 90.5 / 90.5
+— identical to the LoRA-fine-tuned `hard_v2` adapter, with no training at all.
+The entire measured gain of the fine-tune is available by changing one model
+name. That does not make the fine-tune worthless, but it does relocate its
+value: the honest comparison is now *fine-tuned qwen3:8b* against *base
+qwen3:8b*, and the old base (qwen2.5-7b) is simply an outdated starting point.
+
+Read the intervals before acting on the ranking: 90.5% and 81.0% are two
+documents apart on a 21-document set, and every interval here overlaps every
+other. The table is a shortlist. Grow the test set (`generate_dataset.py
+--append`) before treating any of it as a ranking.
+
+Three things this measurement changed:
+
+**Turn thinking off.** Qwen3 and Granite 4.2 reason before answering by
+default. On classification that is pure latency — granite4.2:3b took **43 s
+per document** with thinking on and **2.7 s** with it off, for the same
+labels. `KMRL_LLM_THINK=false` is the default for this reason. The switch is
+not one mechanism: Granite honours the API's `think: false`, Qwen3 ignores it
+and reads a `/no_think` marker in the prompt. Both are applied.
+
+**Constrain the decoding, don't validate the output.** `classify()` now sends
+a JSON schema whose `department` and `doc_type` are enums, so a label outside
+the taxonomy is unrepresentable rather than caught-and-retried. The retry path
+remains for backends that ignore schemas (MLX).
+
+**Send the tail, not just the head.** The classifier excerpted the first 4000
+characters. On a long letter the department is often identifiable only from
+the signature block at the very end ("for Chief Safety Officer"), so the
+excerpt is now head + tail.
 
 ## Tests
 

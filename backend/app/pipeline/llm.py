@@ -1,9 +1,19 @@
 """Thin client for the local LLM.
 
-Keeping all model calls behind one `chat()` function means we can swap between
-Ollama (the default HTTP backend) and MLX (in-process, used to run the
-fine-tuned LoRA adapter) without touching the rest of the pipeline. The backend
-is selected by `settings.llm_backend`.
+Keeping all model calls behind one `chat()` function means the rest of the
+pipeline never knows where inference happens. Three backends, selected by
+`settings.llm_backend`:
+
+  ollama  — local HTTP daemon (default; the laptop story)
+  mlx     — in-process Apple-silicon, used to run the fine-tuned LoRA adapter
+  openai  — any OpenAI-compatible /v1/chat/completions server
+
+The `openai` backend is the deployment lever, not a vendor choice: vLLM,
+llama.cpp, TGI, LM Studio and Ollama itself all speak that wire format. It is
+how the same code runs unchanged on a KMRL GPU server (vLLM serving a 30B
+model) or against a rented GPU during development — one env var, no code
+change. Data governance stays a deployment decision: point it at hardware the
+data is allowed to reach.
 """
 import json
 import httpx
@@ -40,15 +50,47 @@ def _mlx_chat(messages: list[dict], temperature: float) -> str:
     return text.strip()
 
 
+# Turning reasoning off is not one mechanism. Granite 4.2 honours the API's
+# `think: false`; Qwen3 ignores it and instead reads a `/no_think` marker in
+# the prompt itself, so asking only one way leaves the other family spending
+# hundreds of hidden tokens per document. Both are applied — each is inert on
+# a model that doesn't use it.
+_NO_THINK_PROMPT_MODELS = ("qwen3",)
+
+
+def _apply_no_think(messages: list[dict]) -> list[dict]:
+    """Append Qwen3's soft switch to the last user turn when thinking is off."""
+    if settings.llm_think:
+        return messages
+    model = settings.llm_model.lower()
+    if not any(fam in model for fam in _NO_THINK_PROMPT_MODELS):
+        return messages
+    out = [dict(m) for m in messages]
+    for m in reversed(out):
+        if m["role"] == "user":
+            m["content"] = f"{m['content']} /no_think"
+            break
+    return out
+
+
 def _ollama_chat(messages: list[dict], temperature: float,
-                 json_mode: bool) -> str:
+                 json_mode: bool, schema: dict | None = None) -> str:
+    messages = _apply_no_think(messages)
     payload: dict = {
         "model": settings.llm_model,
         "messages": messages,
         "stream": False,
+        "keep_alive": settings.llm_keep_alive,
+        "think": settings.llm_think,
         "options": {"temperature": temperature},
     }
-    if json_mode:
+    # A JSON *schema* constrains decoding token-by-token, so an enum field
+    # cannot come back outside its list — that turns "validate then retry"
+    # into "can't be wrong", and saves the retry generation. Plain `json`
+    # only guarantees parseable output, not correct fields.
+    if schema is not None:
+        payload["format"] = schema
+    elif json_mode:
         payload["format"] = "json"
 
     resp = httpx.post(
@@ -58,8 +100,46 @@ def _ollama_chat(messages: list[dict], temperature: float,
     return resp.json()["message"]["content"].strip()
 
 
+def _openai_chat(messages: list[dict], temperature: float, json_mode: bool,
+                 schema: dict | None = None) -> str:
+    """One turn against any OpenAI-compatible /v1/chat/completions server."""
+    payload: dict = {
+        "model": settings.openai_model or settings.llm_model,
+        "messages": messages,
+        "temperature": temperature,
+        "stream": False,
+    }
+    if schema is not None:
+        # vLLM/TGI expose grammar-constrained decoding under this key; servers
+        # that don't understand it fall back to plain JSON mode below.
+        payload["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {"name": "result", "schema": schema,
+                            "strict": True},
+        }
+    elif json_mode:
+        payload["response_format"] = {"type": "json_object"}
+
+    resp = httpx.post(f"{settings.openai_base_url}/chat/completions",
+                      json=payload, headers=_openai_headers(), timeout=180)
+    if resp.status_code == 400 and schema is not None:
+        # Server doesn't support json_schema — degrade to plain JSON mode.
+        payload["response_format"] = {"type": "json_object"}
+        resp = httpx.post(f"{settings.openai_base_url}/chat/completions",
+                          json=payload, headers=_openai_headers(), timeout=180)
+    resp.raise_for_status()
+    return resp.json()["choices"][0]["message"]["content"].strip()
+
+
+def _openai_headers() -> dict:
+    h = {"Content-Type": "application/json"}
+    if settings.openai_api_key:
+        h["Authorization"] = f"Bearer {settings.openai_api_key}"
+    return h
+
+
 def chat(prompt: str, system: str | None = None, temperature: float = 0.2,
-         json_mode: bool = False) -> str:
+         json_mode: bool = False, schema: dict | None = None) -> str:
     """Send a single-turn prompt to the local model and return the text reply.
 
     Args:
@@ -68,6 +148,9 @@ def chat(prompt: str, system: str | None = None, temperature: float = 0.2,
         temperature: lower = more deterministic (good for classification).
         json_mode: ask the model to emit valid JSON (Ollama `format=json`; the
             MLX backend has no such flag and relies on the prompt asking for it).
+        schema: a JSON schema to constrain decoding with. Stronger than
+            json_mode — enum fields become unrepresentable when wrong.
+            Ignored by the MLX backend.
     """
     messages = []
     if system:
@@ -76,7 +159,9 @@ def chat(prompt: str, system: str | None = None, temperature: float = 0.2,
 
     if settings.llm_backend == "mlx":
         return _mlx_chat(messages, temperature)
-    return _ollama_chat(messages, temperature, json_mode)
+    if settings.llm_backend == "openai":
+        return _openai_chat(messages, temperature, json_mode, schema)
+    return _ollama_chat(messages, temperature, json_mode, schema)
 
 
 def chat_stream(prompt: str, system: str | None = None,
@@ -109,10 +194,39 @@ def chat_stream(prompt: str, system: str | None = None,
             yield resp.text
         return
 
+    if settings.llm_backend == "openai":
+        payload = {
+            "model": settings.openai_model or settings.llm_model,
+            "messages": messages,
+            "temperature": temperature,
+            "stream": True,
+        }
+        with httpx.stream("POST",
+                          f"{settings.openai_base_url}/chat/completions",
+                          json=payload, headers=_openai_headers(),
+                          timeout=300) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    return
+                try:
+                    delta = (json.loads(data)["choices"][0]
+                             .get("delta", {}).get("content"))
+                except (json.JSONDecodeError, KeyError, IndexError):
+                    continue
+                if delta:
+                    yield delta
+        return
+
     payload = {
         "model": settings.llm_model,
-        "messages": messages,
+        "messages": _apply_no_think(messages),
         "stream": True,
+        "keep_alive": settings.llm_keep_alive,
+        "think": settings.llm_think,
         "options": {"temperature": temperature},
     }
     with httpx.stream("POST", f"{settings.llm_base_url}/api/chat",
@@ -129,9 +243,11 @@ def chat_stream(prompt: str, system: str | None = None,
                 return
 
 
-def chat_json(prompt: str, system: str | None = None) -> dict:
+def chat_json(prompt: str, system: str | None = None,
+              schema: dict | None = None) -> dict:
     """Convenience wrapper that parses a JSON reply, with a safe fallback."""
-    raw = chat(prompt, system=system, temperature=0.0, json_mode=True)
+    raw = chat(prompt, system=system, temperature=0.0, json_mode=True,
+               schema=schema)
     try:
         return json.loads(raw)
     except json.JSONDecodeError:

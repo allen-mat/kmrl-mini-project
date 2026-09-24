@@ -9,14 +9,37 @@ from app import auth
 from app.routes import (ask, auth_routes, documents, organize, rti,
                         search, system, upload)
 
+async def _warm_models() -> None:
+    """Load the embedder and reranker before the first user request.
+
+    Both are lazy singletons, so without this the *first* search pays their
+    load cost: measured on this machine, 16s for bge-small and 11s for the
+    cross-encoder — 27s of apparent hang on the first query after startup,
+    which in a demo reads as a broken app. Loading them in a worker thread
+    at startup moves that cost off the request path; the API answers /health
+    normally while it happens.
+    """
+    from app.pipeline import embed, rank
+
+    def _load():
+        embed._embedder()
+        if settings.reranker_model:
+            rank._cross_encode("warmup", [{"text": "warmup"}])
+
+    try:
+        await asyncio.to_thread(_load)
+    except Exception:
+        pass          # a cold first search is a slow app, not a broken one
+
+
 @asynccontextmanager
 async def lifespan(app):
-    task = None
+    tasks = [asyncio.create_task(_warm_models())]
     if settings.watch_inbox:
         from app.watcher import watch_inbox
-        task = asyncio.create_task(watch_inbox())
+        tasks.append(asyncio.create_task(watch_inbox()))
     yield
-    if task:
+    for task in tasks:
         task.cancel()
 
 
