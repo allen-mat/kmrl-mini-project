@@ -13,6 +13,16 @@ class LabelPatch(BaseModel):
     doc_type: str | None = None
 
 
+class DuplicateHideRequest(BaseModel):
+    keep_doc_id: str
+    hide_doc_id: str
+
+
+class DuplicatePairRequest(BaseModel):
+    doc_a: str
+    doc_b: str
+
+
 @router.get("")
 def list_documents(department: str | None = Query(None),
                    doc_type: str | None = Query(None),
@@ -39,7 +49,69 @@ def duplicate_documents(threshold: float = Query(0.9, ge=0.5, le=1.0)):
     re-scans, revisions, or renamed copies worth a human look.
     """
     from app.pipeline import embed
-    return {"threshold": threshold, "pairs": embed.find_duplicates(threshold)}
+
+    visible = store.visible_doc_ids()
+    reviewed = store.duplicate_review_keys()
+    pairs = []
+    for pair in embed.find_duplicates(threshold):
+        a, b = [d.get("doc_id") for d in pair["documents"]]
+        if not a or not b:
+            continue
+        if a not in visible or b not in visible:
+            continue
+        if store.duplicate_pair_key(a, b) in reviewed:
+            continue
+        docs = [store.get_document_summary(a), store.get_document_summary(b)]
+        if not docs[0] or not docs[1]:
+            continue
+        pairs.append({"score": pair["score"], "documents": docs})
+    return {"threshold": threshold, "pairs": pairs}
+
+
+@router.get("/duplicates/resolutions")
+def duplicate_resolutions(limit: int = Query(100, ge=1, le=500)):
+    """Resolved duplicate decisions: hidden copies and 'keep both' calls."""
+    return {"resolved": store.list_duplicate_resolutions(limit)}
+
+
+@router.post("/duplicates/hide")
+def hide_duplicate(req: DuplicateHideRequest, user: dict = auth.Officer):
+    """Suppress one duplicate copy from normal archive/search views."""
+    if req.keep_doc_id == req.hide_doc_id:
+        raise HTTPException(status_code=422,
+                            detail="keep_doc_id and hide_doc_id must differ")
+    res = store.resolve_duplicate(req.keep_doc_id, req.hide_doc_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail="document not found")
+    auth.audit(user["username"], "duplicate_hidden",
+               f"{req.hide_doc_id} -> duplicate of {req.keep_doc_id}")
+    return res
+
+
+@router.post("/duplicates/keep-both")
+def keep_both_duplicates(req: DuplicatePairRequest, user: dict = auth.Officer):
+    """Mark a near-duplicate pair as intentionally kept (false positive or
+    meaningful revision pair) so it stops reappearing in the queue."""
+    if req.doc_a == req.doc_b:
+        raise HTTPException(status_code=422, detail="documents must differ")
+    res = store.keep_both_duplicate(req.doc_a, req.doc_b)
+    if res is None:
+        raise HTTPException(status_code=404, detail="document not found")
+    auth.audit(user["username"], "duplicate_kept_both",
+               f"{req.doc_a} + {req.doc_b}")
+    return res
+
+
+@router.post("/duplicates/reopen")
+def reopen_duplicate(req: DuplicatePairRequest, user: dict = auth.Officer):
+    """Undo a prior duplicate decision, restoring any hidden copy."""
+    res = store.reopen_duplicate(req.doc_a, req.doc_b)
+    if res is None:
+        raise HTTPException(status_code=404,
+                            detail="duplicate decision not found")
+    auth.audit(user["username"], "duplicate_reopened",
+               f"{req.doc_a} + {req.doc_b}")
+    return {"reopened": res["pair_key"], "decision": res["decision"]}
 
 
 @router.get("/export.csv")
@@ -98,7 +170,9 @@ def upcoming_actions():
     with store._conn() as c:
         rows = c.execute(
             "SELECT doc_id, filename, department, entities FROM documents "
-            "WHERE entities IS NOT NULL").fetchall()
+            "WHERE entities IS NOT NULL AND "
+            "(status IS NULL OR status = 'ready') AND COALESCE(hidden, 0) = 0"
+        ).fetchall()
     for r in rows:
         ent = _json.loads(r["entities"] or "{}")
         for d in ent.get("deadlines", []):
@@ -121,7 +195,9 @@ def actions_calendar():
     with store._conn() as c:
         rows = c.execute(
             "SELECT doc_id, filename, entities FROM documents "
-            "WHERE entities IS NOT NULL").fetchall()
+            "WHERE entities IS NOT NULL AND "
+            "(status IS NULL OR status = 'ready') AND COALESCE(hidden, 0) = 0"
+        ).fetchall()
     for r in rows:
         for d in _json.loads(r["entities"] or "{}").get("deadlines", []):
             date = (d.get("date") or "").replace("-", "")
@@ -200,7 +276,10 @@ def cross_references(doc_id: str):
     with store._conn() as c:
         rows = c.execute(
             "SELECT doc_id, filename, department, doc_type, entities, markdown "
-            "FROM documents WHERE doc_id != ?", (doc_id,)).fetchall()
+            "FROM documents WHERE doc_id != ? AND "
+            "(status IS NULL OR status = 'ready') AND COALESCE(hidden, 0) = 0",
+            (doc_id,),
+        ).fetchall()
     for r in rows:
         other_refs = set(_json.loads(r["entities"] or "{}")
                          .get("reference_numbers", []))
@@ -339,4 +418,7 @@ def similar_documents(doc_id: str, k: int = Query(4, ge=1, le=10)):
     from app.pipeline import embed
     if store.get_document(doc_id) is None:
         raise HTTPException(status_code=404, detail="document not found")
-    return {"doc_id": doc_id, "similar": embed.similar_to(doc_id, k=k)}
+    visible = store.visible_doc_ids()
+    similar = [s for s in embed.similar_to(doc_id, k=k + 6)
+               if s["doc_id"] in visible][:k]
+    return {"doc_id": doc_id, "similar": similar}

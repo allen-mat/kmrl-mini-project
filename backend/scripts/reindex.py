@@ -24,7 +24,11 @@ def main() -> None:
     print(f"Re-indexing {len(docs)} documents with "
           f"embed_model={settings.embed_model}")
 
-    embed._collection().delete(where={})  # clear; upserts below repopulate
+    # clear the collection (chroma rejects an empty where-filter; use ids)
+    col = embed._collection()
+    old = col.get(include=[])["ids"]
+    if old:
+        col.delete(ids=old)
     done = 0
     for d in docs:
         full = store.get_document(d["doc_id"])

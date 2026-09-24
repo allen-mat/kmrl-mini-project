@@ -5,6 +5,7 @@ embed, search) operates only on Markdown, so we write conversion logic once.
 
 CAD/engineering formats are intentionally NOT handled here — see `cad.py`.
 """
+from functools import lru_cache
 from pathlib import Path
 
 # Extensions we treat as CAD/engineering assets (catalogue, never convert).
@@ -48,12 +49,20 @@ def to_markdown(path: Path) -> str:
     raise ValueError(f"Unsupported format: {ext}")
 
 
+@lru_cache(maxsize=1)
+def _docling():
+    """One DocumentConverter for the process lifetime. Constructing it loads
+    the layout/table-detection models (tens of seconds) — paying that on
+    every upload was the single biggest ingestion cost."""
+    from docling.document_converter import DocumentConverter
+
+    return DocumentConverter()
+
+
 def _convert_document(path: Path) -> str:
     """Use Docling first; fall back to MarkItDown; then PyMuPDF for PDFs."""
     try:
-        from docling.document_converter import DocumentConverter
-
-        result = DocumentConverter().convert(str(path))
+        result = _docling().convert(str(path))
         md = result.document.export_to_markdown()
         if md.strip():
             return md

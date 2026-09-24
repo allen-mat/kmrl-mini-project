@@ -20,7 +20,10 @@ router = APIRouter(prefix="/ask", tags=["ask"])
 
 _SYSTEM = (
     "You are an assistant answering questions about KMRL's internal document "
-    "archive. Answer ONLY from the numbered context passages provided. Cite "
+    "archive. Answer ONLY from the numbered context passages provided. Each "
+    "passage is labeled with its source document's filename and metadata — "
+    "use them: a person, project, or reference named in a filename or "
+    "subject line identifies whose/what document the passage is from. Cite "
     "passages inline as [1], [2] etc. after the claims they support. If the "
     "context does not contain the answer, say so plainly — never invent "
     "facts, figures, or document names. Be concise: a short paragraph, or a "
@@ -77,8 +80,11 @@ def _gather(query: str, req: AskRequest):
                 "summary": rec.get("summary"),
                 "snippet": hit["text"][:280],
             })
-        blocks.append(f"[{doc_no[d_id]}] ({meta.get('department')}/"
-                      f"{meta.get('doc_type')}) {hit['text']}")
+        fname = meta.get("filename") or "unknown file"
+        label = f"{fname} — {meta.get('department')}/{meta.get('doc_type')}"
+        if meta.get("subject"):
+            label += f" — {meta['subject']}"
+        blocks.append(f"[{doc_no[d_id]}] (from {label})\n{hit['text']}")
     return sources, blocks
 
 

@@ -36,8 +36,9 @@ def process_file(path: Path) -> dict:
 
     markdown = convert.to_markdown(path)
     classification = classify.classify(markdown)
-    summary = summarize.summarize(markdown)
-    entities = extract.extract_entities(markdown)
+    # summary + entities share one LLM call (classify stays separate: its
+    # prompt is the fine-tuned adapter's interface)
+    summary, entities = summarize.summarize_and_extract(markdown)
     language = extract.detect_language(markdown)
 
     n = embed.index_document(doc_id, markdown, {

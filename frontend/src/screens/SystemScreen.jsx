@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Badge, ErrorBox, Spinner } from "./ui";
+import { Badge, ErrorBox, PageHeader, Spinner } from "./ui";
 
 function Row({ label, children }) {
   return (
@@ -28,7 +28,7 @@ function AuditTrail() {
       <div className="max-h-80 space-y-1 overflow-y-auto text-xs">
         {entries.map((e, i) => (
           <div key={i} className="flex items-baseline gap-2">
-            <span className="shrink-0 tabular-nums text-ink/40">
+            <span className="shrink-0 font-mono tabular-nums text-ink/40">
               {e.ts.slice(0, 16).replace("T", " ")}
             </span>
             <span className="shrink-0 font-semibold text-brand">
@@ -58,11 +58,10 @@ export default function SystemScreen({ user }) {
 
   return (
     <div>
-      <h2 className="mb-1 text-2xl font-bold">System</h2>
-      <p className="mb-5 text-sm text-ink/60">
+      <PageHeader title="System">
         What this deployment is running — every component below lives on this
         machine. No document, query, or embedding ever leaves it.
-      </p>
+      </PageHeader>
 
       {error && <ErrorBox message={error} />}
       {!info && !error && <Spinner label="reading system configuration…" />}
@@ -80,7 +79,9 @@ export default function SystemScreen({ user }) {
                   : "Ollama (local server)"}
               </Badge>
             </Row>
-            <Row label="Model">{info.llm_model}</Row>
+            <Row label="Model">
+              <span className="font-mono text-xs">{info.llm_model}</span>
+            </Row>
             <Row label="Status">
               {info.llm_reachable ? (
                 <Badge>ready</Badge>
@@ -95,7 +96,9 @@ export default function SystemScreen({ user }) {
                 "none (base model)"
               )}
             </Row>
-            <Row label="Embeddings">{info.embed_model}</Row>
+            <Row label="Embeddings">
+              <span className="font-mono text-xs">{info.embed_model}</span>
+            </Row>
           </div>
 
           <div className="overflow-hidden rounded-xl border border-ink/10 bg-surface shadow-sm">

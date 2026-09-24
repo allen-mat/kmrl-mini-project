@@ -23,9 +23,47 @@ _SYSTEM = (
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
+# Excerpt budget, split head/tail. The head carries the letterhead, subject
+# line and addressee; the TAIL carries the signature block — "Chief Safety
+# Officer", "for Finance Dept" — which is often the only unambiguous
+# department signal in a letter whose body is about something else. Sending
+# head-only threw that away on every long document.
+_HEAD_CHARS = 3000
+_TAIL_CHARS = 1000
+
+
+def _schema() -> dict:
+    """JSON schema that makes an out-of-taxonomy label unrepresentable.
+
+    Ollama and vLLM both constrain decoding to this grammar, so `department`
+    and `doc_type` come back inside the allowed lists by construction rather
+    than by validation-and-retry. The retry path below still exists for
+    backends that ignore the schema (MLX).
+    """
+    return {
+        "type": "object",
+        "properties": {
+            "department": {"type": "string", "enum": settings.departments},
+            "doc_type": {"type": "string", "enum": settings.doc_types},
+            "date": {"type": ["string", "null"]},
+            "subject": {"type": "string"},
+            "confidence": {"type": "number"},
+        },
+        "required": ["department", "doc_type", "date", "subject",
+                     "confidence"],
+    }
+
+
+def _excerpt(markdown: str) -> str:
+    if len(markdown) <= _HEAD_CHARS + _TAIL_CHARS:
+        return markdown
+    return (markdown[:_HEAD_CHARS]
+            + "\n\n[... middle of document omitted ...]\n\n"
+            + markdown[-_TAIL_CHARS:])
+
 
 def _build_prompt(markdown: str, correction: str = "") -> str:
-    excerpt = markdown[:4000]  # head of the doc is usually enough to classify
+    excerpt = _excerpt(markdown)
     return (
         f"Allowed departments: {settings.departments}\n"
         f"Allowed doc_types: {settings.doc_types}\n\n"
@@ -63,7 +101,7 @@ def classify(markdown: str) -> dict:
     for _attempt in range(2):
         try:
             result = chat_json(_build_prompt(markdown, correction),
-                               system=_SYSTEM)
+                               system=_SYSTEM, schema=_schema())
         except Exception as e:  # LLM down / unparseable — try once more
             correction = f"unparseable response ({e})"
             result = {}

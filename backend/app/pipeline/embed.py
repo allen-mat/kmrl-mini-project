@@ -23,6 +23,32 @@ def _collection():
     return client.get_or_create_collection(settings.collection_name)
 
 
+# Bumped on every write to the collection. Consumers that cache anything
+# derived from the corpus (the BM25 index) key on this instead of trying to
+# infer change from the chunk count, which cannot see an in-place re-index.
+_INDEX_VERSION = 0
+
+
+def index_version() -> int:
+    """Monotonic counter of writes to the vector store this process has made.
+
+    Starts from the current chunk count so a fresh process with a warm
+    on-disk index still gets a stable, non-zero key.
+    """
+    global _INDEX_VERSION
+    if _INDEX_VERSION == 0:
+        try:
+            _INDEX_VERSION = _collection().count() + 1
+        except Exception:
+            _INDEX_VERSION = 1
+    return _INDEX_VERSION
+
+
+def _bump_version() -> None:
+    global _INDEX_VERSION
+    _INDEX_VERSION = index_version() + 1
+
+
 def _chunk(text: str, size: int = 1200, overlap: int = 150) -> list[str]:
     """Markdown-aware chunking: split on headings, then pack paragraphs.
 
@@ -84,11 +110,37 @@ def _chunk(text: str, size: int = 1200, overlap: int = 150) -> list[str]:
     return [c for c in final if c.strip()]
 
 
+def _chunk_header(metadata: dict) -> str:
+    """One identity line prepended to every chunk before embedding/storage.
+
+    A document's filename and subject often carry the only mention of a
+    person, project, or ref number ("internship_report_ALLEN.pdf") — without
+    this line those tokens are invisible to vector search, BM25, and the
+    /ask model alike, so questions naming them come back empty-handed.
+    """
+    bits = [metadata.get("filename") or "",
+            "/".join(x for x in (metadata.get("department"),
+                                 metadata.get("doc_type")) if x)]
+    if metadata.get("subject"):
+        bits.append(str(metadata["subject"]))
+    if metadata.get("date"):
+        bits.append(str(metadata["date"]))
+    return "[Document: " + " — ".join(b for b in bits if b) + "]"
+
+
 def index_document(doc_id: str, text: str, metadata: dict) -> int:
     """Chunk, embed, and upsert a document. Returns number of chunks indexed."""
-    chunks = _chunk(text)
+    header = _chunk_header(metadata)
+    chunks = [f"{header}\n{c}" for c in _chunk(text)]
     if not chunks:
         return 0
+
+    # Drop any previous chunks for this doc first: if a re-processed document
+    # now chunks shorter, stale high-index chunks would otherwise survive.
+    try:
+        _collection().delete(where={"doc_id": doc_id})
+    except Exception:
+        pass
 
     embeddings = _embedder().encode(chunks, normalize_embeddings=True).tolist()
     ids = [f"{doc_id}::{i}" for i in range(len(chunks))]
@@ -97,6 +149,7 @@ def index_document(doc_id: str, text: str, metadata: dict) -> int:
     _collection().upsert(
         ids=ids, documents=chunks, embeddings=embeddings, metadatas=metadatas
     )
+    _bump_version()
     return len(chunks)
 
 
@@ -109,7 +162,19 @@ def update_doc_metadata(doc_id: str, updates: dict) -> int:
         return 0
     metadatas = [{**m, **updates} for m in got["metadatas"]]
     col.update(ids=got["ids"], metadatas=metadatas)
+    _bump_version()
     return len(got["ids"])
+
+
+def embed_query(query: str) -> list[float]:
+    """Embed a search query, with the model's query instruction prefix.
+
+    BGE embedders are trained with an instruction on the query side only —
+    passages are indexed bare, queries get the prefix. Using the bare query
+    (as we did before) leaves accuracy on the table.
+    """
+    text = settings.embed_query_prefix + query
+    return _embedder().encode([text], normalize_embeddings=True)[0].tolist()
 
 
 def search(query: str, k: int = 5, department: str | None = None,
@@ -119,7 +184,7 @@ def search(query: str, k: int = 5, department: str | None = None,
     Optional metadata filters narrow the search to one department/type —
     filtering happens inside Chroma, so k results survive the filter.
     """
-    q_emb = _embedder().encode([query], normalize_embeddings=True).tolist()
+    q_emb = [embed_query(query)]
 
     clauses = []
     if department:
@@ -141,6 +206,35 @@ def search(query: str, k: int = 5, department: str | None = None,
     ):
         hits.append({"text": doc, "metadata": meta, "distance": dist})
     return hits
+
+
+def chunk_count() -> int:
+    """Number of chunks in the index (cheap; reported by /system)."""
+    return _collection().count()
+
+
+def corpus() -> tuple[list[str], list[str]]:
+    """All chunk ids and texts — the corpus the lexical BM25 index is built
+    over. Fine to pull wholesale at this archive's scale (thousands of
+    chunks, not millions)."""
+    got = _collection().get(include=["documents"])
+    return got["ids"], got["documents"]
+
+
+def fetch_chunks(ids: list[str]) -> list[dict]:
+    """Text, metadata and embedding for specific chunk ids — lets the ranker
+    score lexical (BM25) candidates on the same vector-similarity scale as
+    chunks that came back from a vector query."""
+    if not ids:
+        return []
+    got = _collection().get(
+        ids=ids, include=["documents", "metadatas", "embeddings"])
+    out = []
+    for cid, doc, meta, emb in zip(got["ids"], got["documents"],
+                                   got["metadatas"], got["embeddings"]):
+        out.append({"id": cid, "text": doc, "metadata": meta,
+                    "embedding": list(emb)})
+    return out
 
 
 def similar_to(doc_id: str, k: int = 4) -> list[dict]:

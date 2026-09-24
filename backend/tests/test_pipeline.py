@@ -135,3 +135,40 @@ def test_duplicate_pairs_empty_and_single():
     from app.pipeline.embed import _duplicate_pairs
     assert _duplicate_pairs({}, 0.9) == []
     assert _duplicate_pairs({"only": [1.0, 0.0]}, 0.9) == []
+
+
+def test_qwen3_gets_the_prompt_level_no_think_switch(monkeypatch):
+    """Qwen3 ignores the API's think flag and reads /no_think in the prompt.
+
+    Granite honours `think: false` instead, so both mechanisms ship; this
+    pins the prompt-level one, which is invisible in the request payload.
+    """
+    from app.config import settings as st
+    from app.pipeline import llm
+
+    monkeypatch.setattr(st, "llm_model", "qwen3:4b")
+    monkeypatch.setattr(st, "llm_think", False)
+    out = llm._apply_no_think([{"role": "system", "content": "sys"},
+                               {"role": "user", "content": "classify this"}])
+    assert out[-1]["content"].endswith("/no_think")
+    assert out[0]["content"] == "sys"       # system turn untouched
+
+
+def test_no_think_switch_is_not_applied_to_other_families(monkeypatch):
+    from app.config import settings as st
+    from app.pipeline import llm
+
+    monkeypatch.setattr(st, "llm_model", "granite4.2:3b")
+    monkeypatch.setattr(st, "llm_think", False)
+    msgs = [{"role": "user", "content": "classify this"}]
+    assert llm._apply_no_think(msgs)[-1]["content"] == "classify this"
+
+
+def test_thinking_on_leaves_the_prompt_alone(monkeypatch):
+    from app.config import settings as st
+    from app.pipeline import llm
+
+    monkeypatch.setattr(st, "llm_model", "qwen3:4b")
+    monkeypatch.setattr(st, "llm_think", True)
+    msgs = [{"role": "user", "content": "classify this"}]
+    assert llm._apply_no_think(msgs) is msgs

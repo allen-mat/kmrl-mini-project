@@ -13,16 +13,45 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://localhost:11434"
     llm_model: str = "qwen2.5:7b-instruct"
 
-    # Inference backend: "ollama" (default) or "mlx". The MLX backend runs the
-    # 4-bit base model in-process with an optional LoRA adapter — this is how we
-    # measure the fine-tuned classifier on the same test set (base vs adapter,
-    # apples-to-apples) without standing up a server.
+    # How long Ollama keeps the model in memory after a request. The default
+    # (5m) means the first upload after a quiet spell pays a full model
+    # reload; 30m keeps it warm across a working session.
+    llm_keep_alive: str = "30m"
+
+    # Reasoning ("thinking") mode. Newer instruct models — Qwen3, Granite 4.2
+    # — think by default, spending hundreds of hidden tokens before the
+    # answer. On classification that is pure latency: measured on this
+    # machine, granite4.2:3b went from ~43s to under 1s per document with
+    # thinking off, and got the same labels. Leave it off for the pipeline;
+    # turn it on only if a harder task ever justifies the cost.
+    llm_think: bool = False
+
+    # Inference backend: "ollama" (default), "mlx", or "openai".
+    #   ollama — local HTTP daemon; the laptop deployment
+    #   mlx    — in-process Apple silicon; runs the fine-tuned LoRA adapter,
+    #            which is how we measure base vs adapter apples-to-apples
+    #   openai — any OpenAI-compatible server (vLLM, llama.cpp, TGI, LM
+    #            Studio, a hosted endpoint). This is the scale-up path: the
+    #            same code runs against a KMRL GPU server by setting two env
+    #            vars. Nothing about the pipeline changes.
     llm_backend: str = "ollama"
     mlx_model: str = "mlx-community/Qwen2.5-7B-Instruct-4bit"
     mlx_adapter_path: str | None = None
 
+    # OpenAI-compatible backend. `openai_base_url` must include /v1.
+    # A self-hosted vLLM needs no key; leave it empty.
+    openai_base_url: str = "http://localhost:8000/v1"
+    openai_model: str = ""          # empty -> falls back to llm_model
+    openai_api_key: str = ""
+
     # Embeddings (local, small)
     embed_model: str = "BAAI/bge-small-en-v1.5"
+
+    # BGE models are trained with an instruction prefixed to *queries* (never
+    # to indexed passages); skipping it costs measurable retrieval accuracy.
+    # Set to "" if you switch to an embedder that doesn't use one.
+    embed_query_prefix: str = ("Represent this sentence for searching "
+                               "relevant passages: ")
 
     # Vector store
     chroma_dir: str = str(PROJECT_ROOT / "data" / "chroma_db")
@@ -48,9 +77,11 @@ class Settings(BaseSettings):
     #   brew install tesseract-lang   then KMRL_OCR_LANGUAGES=eng+mal
     ocr_languages: str = "eng"
 
-    # Optional cross-encoder reranker for search/ask retrieval (local model,
-    # ~1 GB download on first use). Empty = disabled, lexical hybrid only.
-    reranker_model: str = ""
+    # Cross-encoder reranker for search/ask retrieval (local model, ~1 GB
+    # download on first use). A cross-encoder reads query+chunk together and
+    # is the single biggest retrieval-quality lever we have. Set
+    # KMRL_RERANKER_MODEL="" to disable (lexical hybrid only).
+    reranker_model: str = "BAAI/bge-reranker-base"
 
     # Known KMRL departments / doc types (used by the classifier).
     # Expand these as you learn the real taxonomy.

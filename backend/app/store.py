@@ -31,9 +31,30 @@ CREATE TABLE IF NOT EXISTS documents (
     processed_at TEXT NOT NULL,
     corrected   INTEGER DEFAULT 0,           -- 1 = labels fixed by a human
     entities    TEXT,                        -- JSON: refs/dates/deadlines/...
-    language    TEXT DEFAULT 'en'            -- 'en' | 'ml' | 'ml+en'
+    language    TEXT DEFAULT 'en',           -- 'en' | 'ml' | 'ml+en'
+    status      TEXT DEFAULT 'ready',        -- 'processing'|'ready'|'error'
+    error       TEXT,                        -- failure detail when 'error'
+    hidden      INTEGER DEFAULT 0,           -- 1 = suppressed duplicate copy
+    duplicate_of TEXT                        -- canonical doc_id if hidden
 );
 """
+
+_DUPLICATE_REVIEW_SCHEMA = """
+CREATE TABLE IF NOT EXISTS duplicate_reviews (
+    pair_key      TEXT PRIMARY KEY,
+    doc_a         TEXT NOT NULL,
+    doc_b         TEXT NOT NULL,
+    decision      TEXT NOT NULL CHECK (
+        decision IN ('keep_both', 'hide_duplicate')
+    ),
+    kept_doc_id   TEXT,
+    hidden_doc_id TEXT,
+    reviewed_at   TEXT NOT NULL
+);
+"""
+
+_VISIBLE_CLAUSE = ("(status IS NULL OR status = 'ready') "
+                   "AND COALESCE(hidden, 0) = 0")
 
 
 def _conn() -> sqlite3.Connection:
@@ -41,9 +62,14 @@ def _conn() -> sqlite3.Connection:
     conn = sqlite3.connect(_DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute(_SCHEMA)
+    conn.execute(_DUPLICATE_REVIEW_SCHEMA)
     for mig in ("ALTER TABLE documents ADD COLUMN corrected INTEGER DEFAULT 0",
                 "ALTER TABLE documents ADD COLUMN entities TEXT",
-                "ALTER TABLE documents ADD COLUMN language TEXT DEFAULT 'en'"):
+                "ALTER TABLE documents ADD COLUMN language TEXT DEFAULT 'en'",
+                "ALTER TABLE documents ADD COLUMN status TEXT DEFAULT 'ready'",
+                "ALTER TABLE documents ADD COLUMN error TEXT",
+                "ALTER TABLE documents ADD COLUMN hidden INTEGER DEFAULT 0",
+                "ALTER TABLE documents ADD COLUMN duplicate_of TEXT"):
         try:  # migrate databases created before these columns existed
             conn.execute(mig)
         except sqlite3.OperationalError:
@@ -71,6 +97,25 @@ def save_document(doc_id: str, filename: str, classification: dict,
              datetime.now(timezone.utc).isoformat(),
              json.dumps(entities) if entities else None, language),
         )
+
+
+def save_pending(doc_id: str, filename: str) -> None:
+    """Placeholder row while the pipeline runs in the background, so the UI
+    can show the upload immediately and poll it until it's ready."""
+    with _conn() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO documents
+               (doc_id, filename, kind, processed_at, status)
+               VALUES (?,?,?,?,?)""",
+            (doc_id, filename, "document",
+             datetime.now(timezone.utc).isoformat(), "processing"),
+        )
+
+
+def mark_error(doc_id: str, message: str) -> None:
+    with _conn() as c:
+        c.execute("UPDATE documents SET status = 'error', error = ? "
+                  "WHERE doc_id = ?", (message[:500], doc_id))
 
 
 def save_cad(doc_id: str, filename: str, cad_meta: dict, chunks: int) -> None:
@@ -104,6 +149,10 @@ def _row_to_summary(row: sqlite3.Row) -> dict:
         "processed_at": row["processed_at"],
         "corrected": bool(row["corrected"]),
         "language": row["language"] or "en",
+        "status": row["status"] or "ready",
+        "error": row["error"],
+        "hidden": bool(row["hidden"]),
+        "duplicate_of": row["duplicate_of"],
     }
 
 
@@ -111,7 +160,9 @@ def list_documents(department: str | None = None,
                    doc_type: str | None = None,
                    limit: int = 200) -> list[dict]:
     q = "SELECT * FROM documents"
-    clauses, params = [], []
+    # only fully processed rows — in-flight/failed uploads are visible via
+    # GET /documents/{doc_id}, not in archive listings
+    clauses, params = [_VISIBLE_CLAUSE], []
     if department:
         clauses.append("department = ?")
         params.append(department)
@@ -139,6 +190,14 @@ def get_document(doc_id: str) -> dict | None:
     full["cad_meta"] = json.loads(row["cad_meta"] or "null")
     full["entities"] = json.loads(row["entities"] or "null")
     return full
+
+
+def get_document_summary(doc_id: str) -> dict | None:
+    with _conn() as c:
+        row = c.execute(
+            "SELECT * FROM documents WHERE doc_id = ?", (doc_id,)
+        ).fetchone()
+    return _row_to_summary(row) if row else None
 
 
 def update_labels(doc_id: str, department: str | None = None,
@@ -173,30 +232,142 @@ def list_corrections() -> list[dict]:
 
 def stats() -> dict:
     with _conn() as c:
-        total = c.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        total = c.execute(
+            f"SELECT COUNT(*) FROM documents WHERE {_VISIBLE_CLAUSE}"
+        ).fetchone()[0]
         by_dept = dict(c.execute(
             "SELECT department, COUNT(*) FROM documents "
-            "WHERE department IS NOT NULL GROUP BY department"
+            f"WHERE {_VISIBLE_CLAUSE} AND department IS NOT NULL "
+            "GROUP BY department"
         ).fetchall())
         by_type = dict(c.execute(
             "SELECT doc_type, COUNT(*) FROM documents "
-            "WHERE doc_type IS NOT NULL GROUP BY doc_type"
+            f"WHERE {_VISIBLE_CLAUSE} AND doc_type IS NOT NULL "
+            "GROUP BY doc_type"
         ).fetchall())
         by_month = dict(c.execute(
             "SELECT substr(processed_at, 1, 7), COUNT(*) FROM documents "
+            f"WHERE {_VISIBLE_CLAUSE} "
             "GROUP BY substr(processed_at, 1, 7) ORDER BY 1"
         ).fetchall())
         avg_conf = c.execute(
             "SELECT AVG(confidence) FROM documents "
-            "WHERE confidence IS NOT NULL"
+            f"WHERE {_VISIBLE_CLAUSE} AND confidence IS NOT NULL"
         ).fetchone()[0]
         low_conf = c.execute(
-            "SELECT COUNT(*) FROM documents WHERE confidence < 0.7"
+            f"SELECT COUNT(*) FROM documents "
+            f"WHERE {_VISIBLE_CLAUSE} AND confidence < 0.7"
         ).fetchone()[0]
         corrected = c.execute(
-            "SELECT COUNT(*) FROM documents WHERE corrected = 1"
+            f"SELECT COUNT(*) FROM documents "
+            f"WHERE {_VISIBLE_CLAUSE} AND corrected = 1"
         ).fetchone()[0]
     return {"total": total, "by_department": by_dept, "by_doc_type": by_type,
             "by_month": by_month,
             "avg_confidence": round(avg_conf, 3) if avg_conf else None,
             "low_confidence": low_conf, "corrected": corrected}
+
+
+def visible_doc_ids() -> set[str]:
+    with _conn() as c:
+        rows = c.execute(
+            f"SELECT doc_id FROM documents WHERE {_VISIBLE_CLAUSE}"
+        ).fetchall()
+    return {r["doc_id"] for r in rows}
+
+
+def duplicate_pair_key(doc_a: str, doc_b: str) -> str:
+    a, b = sorted((doc_a, doc_b))
+    return f"{a}::{b}"
+
+
+def duplicate_review_keys() -> set[str]:
+    with _conn() as c:
+        rows = c.execute("SELECT pair_key FROM duplicate_reviews").fetchall()
+    return {r["pair_key"] for r in rows}
+
+
+def resolve_duplicate(keep_doc_id: str, hide_doc_id: str) -> dict | None:
+    """Hide one copy from the archive while retaining it for auditability."""
+    keep = get_document_summary(keep_doc_id)
+    hide = get_document_summary(hide_doc_id)
+    if keep is None or hide is None:
+        return None
+    now = datetime.now(timezone.utc).isoformat()
+    doc_a, doc_b = sorted((keep_doc_id, hide_doc_id))
+    with _conn() as c:
+        c.execute("UPDATE documents SET hidden = 1, duplicate_of = ? "
+                  "WHERE doc_id = ?", (keep_doc_id, hide_doc_id))
+        c.execute(
+            """INSERT OR REPLACE INTO duplicate_reviews
+               (pair_key, doc_a, doc_b, decision, kept_doc_id, hidden_doc_id,
+                reviewed_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (duplicate_pair_key(keep_doc_id, hide_doc_id), doc_a, doc_b,
+             "hide_duplicate", keep_doc_id, hide_doc_id, now),
+        )
+    return {
+        "decision": "hide_duplicate",
+        "keep": get_document_summary(keep_doc_id),
+        "hidden": get_document_summary(hide_doc_id),
+        "reviewed_at": now,
+    }
+
+
+def keep_both_duplicate(doc_a: str, doc_b: str) -> dict | None:
+    first = get_document_summary(doc_a)
+    second = get_document_summary(doc_b)
+    if first is None or second is None:
+        return None
+    now = datetime.now(timezone.utc).isoformat()
+    a, b = sorted((doc_a, doc_b))
+    with _conn() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO duplicate_reviews
+               (pair_key, doc_a, doc_b, decision, kept_doc_id, hidden_doc_id,
+                reviewed_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (duplicate_pair_key(doc_a, doc_b), a, b, "keep_both",
+             None, None, now),
+        )
+    return {
+        "decision": "keep_both",
+        "documents": [first, second],
+        "reviewed_at": now,
+    }
+
+
+def reopen_duplicate(doc_a: str, doc_b: str) -> dict | None:
+    key = duplicate_pair_key(doc_a, doc_b)
+    with _conn() as c:
+        row = c.execute(
+            "SELECT * FROM duplicate_reviews WHERE pair_key = ?", (key,)
+        ).fetchone()
+        if row is None:
+            return None
+        if row["hidden_doc_id"]:
+            c.execute("UPDATE documents SET hidden = 0, duplicate_of = NULL "
+                      "WHERE doc_id = ?", (row["hidden_doc_id"],))
+        c.execute("DELETE FROM duplicate_reviews WHERE pair_key = ?", (key,))
+    return dict(row)
+
+
+def list_duplicate_resolutions(limit: int = 200) -> list[dict]:
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT * FROM duplicate_reviews ORDER BY reviewed_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    out = []
+    for row in rows:
+        doc_a = get_document_summary(row["doc_a"])
+        doc_b = get_document_summary(row["doc_b"])
+        out.append({
+            "pair_key": row["pair_key"],
+            "decision": row["decision"],
+            "reviewed_at": row["reviewed_at"],
+            "kept_doc_id": row["kept_doc_id"],
+            "hidden_doc_id": row["hidden_doc_id"],
+            "documents": [doc_a, doc_b],
+        })
+    return out

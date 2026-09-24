@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Badge, ErrorBox, Spinner } from "./ui";
+import { Badge, ErrorBox, PageHeader, Spinner } from "./ui";
 
 export default function OrganizeScreen() {
   const [folder, setFolder] = useState("");
@@ -25,14 +25,13 @@ export default function OrganizeScreen() {
 
   return (
     <div>
-      <h2 className="mb-1 text-2xl font-bold">Auto-organize a folder</h2>
-      <p className="mb-5 text-sm text-ink/60">
+      <PageHeader title="Auto-organize a folder">
         Classifies every file and proposes a consistent name and folder:
-        <code className="mx-1 rounded bg-ink/5 px-1.5 py-0.5 text-xs">
+        <code className="mx-1 rounded bg-ink/5 px-1.5 py-0.5 font-mono text-xs">
           date_department_type_subject.ext
         </code>
         Originals are <strong>copied, never moved or deleted</strong>.
-      </p>
+      </PageHeader>
 
       <div className="mb-6 flex gap-2">
         <input
@@ -93,7 +92,7 @@ export default function OrganizeScreen() {
                   )}
                 </div>
                 {e.destination && (
-                  <div className="mt-1 truncate text-xs text-ink/50">
+                  <div className="mt-1 truncate font-mono text-xs text-ink/50">
                     → {e.destination}
                   </div>
                 )}
