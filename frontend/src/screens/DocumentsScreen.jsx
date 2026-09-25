@@ -1,15 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, BASE } from "../api";
 import DocumentDetail from "./DocumentDetail";
-import {
-  Badge,
-  ErrorBox,
-  Mono,
-  PageHeader,
-  SectionCard,
-  Spinner,
-  StatCard,
-} from "./ui";
+import { Badge, ErrorBox, PageHeader, Spinner, StatStrip } from "./ui";
 
 export default function DocumentsScreen() {
   const [data, setData] = useState(null);
@@ -70,83 +62,100 @@ export default function DocumentsScreen() {
   return (
     <div>
       <PageHeader
-        title="Processed documents"
-        eyebrow="Archive registry"
+        title="Documents"
         actions={
           stats?.total > 0 && (
             <a
               href={`${BASE}/documents/export.csv`}
               download
-              className="rounded-2xl border border-brand px-3 py-2 text-xs font-semibold text-brand hover:bg-brand/5"
+              className="btn btn-quiet btn-sm"
             >
               Export inventory (CSV)
             </a>
           )
         }
       >
-        Everything the pipeline has ingested, with its classification and
-        summary.
+        Every record the pipeline has processed, with its department, type
+        and summary. Open one to see what was extracted from it.
       </PageHeader>
 
       {stats && stats.total > 0 && (
-        <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard value={stats.total} label="documents indexed" tone="teal" />
-          <StatCard
-            value={Object.keys(stats.by_department).length}
-            label="departments"
-            tone="plain"
-          />
-          <StatCard
-            value={Object.keys(stats.by_doc_type).length}
-            label="document types"
-            tone="plain"
-          />
-          <StatCard
-            value={reviewQueue?.length ?? 0}
-            label="review queue"
-            meta="Low-confidence, uncorrected records."
-            tone="amber"
-          />
-        </div>
+        <StatStrip
+          className="mb-6"
+          items={[
+            { value: stats.total, label: "Documents indexed" },
+            {
+              value: Object.keys(stats.by_department).length,
+              label: "Departments",
+            },
+            {
+              value: Object.keys(stats.by_doc_type).length,
+              label: "Document types",
+            },
+            {
+              value: reviewQueue?.length ?? 0,
+              label: "Need review",
+              tone: reviewQueue?.length ? "accent" : undefined,
+            },
+          ]}
+        />
       )}
 
       {dupes?.length > 0 && (
-        <SectionCard
-          title={`Possible duplicates (${dupes.length} pair${dupes.length > 1 ? "s" : ""})`}
-          eyebrow="Review signal"
-          className="mb-5 border-accent/30 bg-accent/6"
-        >
-          <div className="space-y-1.5">
+        <div className="mb-6 rounded-xl border border-accent/25 bg-accent/5 px-5 py-4">
+          <div className="text-sm font-medium text-accent">
+            {dupes.length} possible duplicate{dupes.length > 1 ? "s" : ""}
+          </div>
+          <div className="mt-2 space-y-1.5">
             {dupes.map((p, i) => (
-              <div
-                key={i}
-                className="flex flex-wrap items-center gap-2 text-sm"
-              >
-                <span className="font-medium">{p.documents[0].filename}</span>
-                <span className="text-ink/40">≈</span>
-                <span className="font-medium">{p.documents[1].filename}</span>
-                <Badge tone="amber">{(p.score * 100).toFixed(0)}% similar</Badge>
+              <div key={i} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                <span className="text-ink/85">{p.documents[0].filename}</span>
+                <span className="text-ink/35">and</span>
+                <span className="text-ink/85">{p.documents[1].filename}</span>
+                <span className="text-xs text-ink/45">
+                  {(p.score * 100).toFixed(0)}% similar
+                </span>
               </div>
             ))}
           </div>
-          <div className="mt-2 text-xs text-ink/50">
-            Exact copies are deduplicated automatically — these are
-            near-duplicates (re-scans, revisions) worth a human look.
-          </div>
-        </SectionCard>
+          <p className="mt-2 text-xs text-ink/45">
+            Exact copies are merged automatically. These are near-duplicates,
+            such as re-scans or revisions, worth a human look.
+          </p>
+        </div>
       )}
 
-      <SectionCard
-        title={reviewMode ? "Review queue filters" : "Filter the registry"}
-        eyebrow="Controls"
-        description="Focus by department, document type, or review state."
-        className="mb-4"
-      >
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div
+          role="tablist"
+          aria-label="View"
+          className="inline-flex rounded-lg border border-line p-0.5"
+        >
+          {[
+            [false, "All documents"],
+            [true, `Needs review${reviewQueue != null ? ` (${reviewQueue.length})` : ""}`],
+          ].map(([mode, text]) => (
+            <button
+              key={String(mode)}
+              role="tab"
+              aria-selected={reviewMode === mode}
+              onClick={() => setReviewMode(mode)}
+              className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+                reviewMode === mode
+                  ? "bg-raised text-ink"
+                  : "text-ink/50 hover:text-ink"
+              }`}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-1 gap-2 sm:justify-end">
           <select
             value={dept}
             onChange={(e) => setDept(e.target.value)}
-            className="rounded-2xl border border-ink/12 bg-paper/75 px-4 py-3 text-sm"
+            aria-label="Department"
+            className="field py-2 sm:w-48"
           >
             <option value="">All departments</option>
             {data?.departments?.map((d) => (
@@ -156,100 +165,83 @@ export default function DocumentsScreen() {
           <select
             value={dtype}
             onChange={(e) => setDtype(e.target.value)}
-            className="rounded-2xl border border-ink/12 bg-paper/75 px-4 py-3 text-sm"
+            aria-label="Document type"
+            className="field py-2 sm:w-44"
           >
             <option value="">All types</option>
             {data?.doc_types?.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </select>
-          <button
-            onClick={() => setReviewMode((v) => !v)}
-            className={`rounded-2xl border px-4 py-3 text-sm font-semibold ${
-              reviewMode
-                ? "border-accent bg-accent/10 text-amber-800 dark:text-amber-300"
-                : "border-ink/12 bg-paper/70 text-ink/60 hover:border-brand hover:text-brand"
-            }`}
-            title="Only low-confidence, uncorrected documents"
-          >
-            {reviewMode ? "Viewing review queue" : "Open review queue"}
-            {reviewQueue != null && ` (${reviewQueue.length})`}
-          </button>
-          <button
-            onClick={() => {
-              setDept("");
-              setDtype("");
-              setReviewMode(false);
-            }}
-            className="rounded-2xl border border-ink/12 bg-paper/70 px-4 py-3 text-sm font-semibold text-ink/56 hover:border-brand hover:text-brand"
-          >
-            Clear
-          </button>
+          {(dept || dtype) && (
+            <button
+              onClick={() => {
+                setDept("");
+                setDtype("");
+              }}
+              className="btn btn-quiet btn-sm"
+            >
+              Clear
+            </button>
+          )}
         </div>
-      </SectionCard>
+      </div>
 
       {error && <ErrorBox message={error} />}
-      {loading && <Spinner label="loading documents…" />}
+      {loading && <Spinner label="Loading documents…" />}
 
       {data && !loading && (
-        <SectionCard
-          title={reviewMode ? "Human review queue" : "Indexed documents"}
-          eyebrow="Results"
-          description={
-            reviewMode
-              ? "These records need a quick human check before you trust the label."
-              : `${docsToShow.length} record${docsToShow.length === 1 ? "" : "s"} shown.`
-          }
-          className="overflow-hidden p-0"
-        >
+        <div className="panel overflow-hidden">
           {docsToShow.length === 0 && (
-            <div className="px-8 py-10 text-center text-sm text-ink/50">
+            <div className="px-6 py-12 text-center text-sm text-ink/50">
               {reviewMode
-                ? "Review queue is empty — every classification is either confident or already human-checked."
-                : "No documents yet — upload one, or run the organizer on a folder."}
+                ? "Nothing needs review. Every label is either confident or already checked by a person."
+                : "No documents yet. Upload some, or organize a folder to bring its files in."}
             </div>
           )}
-          {docsToShow.map((doc) => (
-            <button
-              key={doc.doc_id}
-              onClick={() => open(doc.doc_id)}
-              className="flex w-full flex-col gap-3 border-t border-ink/6 px-5 py-4 text-left first:border-t-0 hover:bg-brand/4 sm:flex-row sm:items-start sm:justify-between"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="truncate text-sm font-semibold sm:text-base">
-                    {doc.filename}
+          <ul className="divide-y divide-line">
+            {docsToShow.map((doc) => (
+              <li key={doc.doc_id}>
+                <button
+                  onClick={() => open(doc.doc_id)}
+                  className="group flex w-full flex-col gap-3 px-5 py-4 text-left transition-colors hover:bg-raised/60 sm:flex-row sm:items-start sm:gap-6 sm:px-6"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[15px] font-medium text-ink group-hover:text-brand">
+                      {doc.filename}
+                    </div>
+                    <div className="mt-1 line-clamp-2 max-w-3xl text-sm leading-6 text-ink/50">
+                      {doc.summary || doc.subject || "No summary yet."}
+                    </div>
                   </div>
-                  {doc.date && <Badge tone="plain">{doc.date}</Badge>}
-                </div>
-                <div className="mt-2 line-clamp-2 text-sm leading-6 text-ink/56">
-                  {doc.summary || doc.subject || "No summary available yet."}
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:max-w-[22rem]">
-                {doc.kind === "cad" ? (
-                  <Badge tone="amber">CAD catalogued</Badge>
-                ) : (
-                  <>
-                    {reviewMode && doc.confidence != null && (
-                      <Badge tone="plain">
-                        confidence {(doc.confidence * 100).toFixed(0)}%
-                      </Badge>
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:max-w-[20rem] sm:justify-end">
+                    {doc.kind === "cad" ? (
+                      <Badge tone="amber">CAD drawing</Badge>
+                    ) : (
+                      <>
+                        {reviewMode && doc.confidence != null && (
+                          <Badge tone="amber">
+                            {(doc.confidence * 100).toFixed(0)}% confident
+                          </Badge>
+                        )}
+                        {doc.language && doc.language !== "en" && (
+                          <Badge tone="plain">{doc.language}</Badge>
+                        )}
+                        <Badge>{doc.department}</Badge>
+                        <Badge tone="plain">{doc.doc_type}</Badge>
+                      </>
                     )}
-                    {doc.language && doc.language !== "en" && (
-                      <Badge tone="plain">{doc.language}</Badge>
+                    {doc.date && (
+                      <span className="w-full text-xs text-ink/40 sm:text-right">
+                        {doc.date}
+                      </span>
                     )}
-                    <Badge>{doc.department}</Badge>
-                    <Badge tone="amber">{doc.doc_type}</Badge>
-                  </>
-                )}
-                <div className="pl-1 text-xs font-semibold uppercase tracking-[0.18em] text-brand">
-                  Open
-                </div>
-              </div>
-            </button>
-          ))}
-        </SectionCard>
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

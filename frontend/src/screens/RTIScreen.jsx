@@ -24,76 +24,82 @@ export default function RTIScreen() {
 
   return (
     <div>
-      <PageHeader title="RTI response helper">
-        Paste a Right-to-Information request. The system searches the archive
-        and drafts a point-wise response with citations — a starting point for
-        the Public Information Officer, generated entirely on this machine.
+      <PageHeader title="RTI replies">
+        Paste a Right to Information request. Docket finds the relevant records
+        and drafts a point-wise reply with citations, as a starting point for
+        the Public Information Officer.
       </PageHeader>
 
-      <form onSubmit={draft} className="mb-5">
+      <form onSubmit={draft} className="panel p-2 focus-within:border-brand/40">
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          rows={4}
-          placeholder='e.g. "Provide copies of all safety circulars issued in 2026 regarding platform screen doors, and the inspection reports referenced therein."'
-          className="mb-2 w-full rounded-lg border border-ink/15 bg-surface px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+          rows={5}
+          aria-label="RTI request"
+          placeholder="Provide copies of all safety circulars issued in 2026 regarding platform screen doors, and the inspection reports referenced in them."
+          className="block w-full resize-y bg-transparent px-3 py-2.5 text-[15px] leading-7 text-ink outline-none placeholder:text-ink/32"
         />
-        <button
-          type="submit"
-          disabled={busy || text.trim().length < 10}
-          className="rounded-lg bg-brand px-6 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
-        >
-          {busy ? "Searching archive & drafting…" : "Draft response"}
-        </button>
+        <div className="flex justify-end px-2 pb-1">
+          <button
+            type="submit"
+            disabled={busy || text.trim().length < 10}
+            className="btn btn-primary btn-sm"
+          >
+            {busy ? "Drafting…" : "Draft reply"}
+          </button>
+        </div>
       </form>
 
-      {error && <ErrorBox message={error} />}
-      {busy && <Spinner label="retrieving relevant records, drafting reply…" />}
+      <div className="mt-8">
+        {error && <ErrorBox message={error} />}
+        {busy && <Spinner label="Finding relevant records and drafting the reply…" />}
+      </div>
 
       {result && !busy && (
-        <div className="rounded-xl border border-ink/10 bg-surface p-6 shadow-sm">
+        <div>
           {result.draft ? (
-            <>
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-sm font-bold uppercase tracking-wide text-brand">
-                  Draft response
-                </h3>
-                <button
-                  onClick={() => navigator.clipboard.writeText(result.draft)}
-                  className="rounded-lg border border-ink/15 px-2.5 py-1 text-xs text-ink/60 hover:border-brand hover:text-brand"
-                >
-                  Copy
-                </button>
-              </div>
-              <pre className="mb-4 whitespace-pre-wrap font-sans text-sm leading-relaxed text-ink/80">
-                {result.draft}
-              </pre>
-              <div className="border-t border-ink/10 pt-3">
-                <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-ink/50">
-                  Records consulted
+            <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
+              <article className="rounded-2xl border border-line bg-surface px-6 py-7 sm:px-10 sm:py-9">
+                <div className="mb-6 flex items-center justify-between gap-4">
+                  <span className="label">Draft reply</span>
+                  <button
+                    onClick={() => navigator.clipboard.writeText(result.draft)}
+                    className="btn btn-quiet btn-sm"
+                  >
+                    Copy text
+                  </button>
                 </div>
-                <div className="space-y-1 text-xs">
+                <div className="prose-draft max-w-[68ch]">{result.draft}</div>
+                <p className="mt-8 border-t border-line pt-4 text-xs text-accent/80">
+                  Draft only. The PIO must check it against the original records
+                  before it is issued.
+                </p>
+              </article>
+              <aside>
+                <div className="label mb-3">Records consulted</div>
+                <ol className="space-y-3">
                   {result.sources.map((s) => (
-                    <div key={s.n}>
-                      <span className="mr-1 rounded bg-brand/10 px-1.5 py-0.5 font-bold text-brand">
+                    <li key={s.n} className="flex gap-3 text-sm">
+                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded bg-brand/15 px-1 text-[11px] font-semibold text-brand">
                         {s.n}
                       </span>
-                      <span className="font-semibold">{s.filename}</span>{" "}
-                      {s.department && <Badge>{s.department}</Badge>}{" "}
-                      {s.doc_type && <Badge tone="amber">{s.doc_type}</Badge>}
-                    </div>
+                      <div className="min-w-0">
+                        <div className="break-words text-ink/80">{s.filename}</div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {s.department && <Badge>{s.department}</Badge>}
+                          {s.doc_type && <Badge tone="plain">{s.doc_type}</Badge>}
+                        </div>
+                      </div>
+                    </li>
                   ))}
-                </div>
-              </div>
-              <p className="mt-3 text-[11px] text-ink/40">
-                Draft only — the PIO must verify against original records
-                before issue.
-              </p>
-            </>
+                </ol>
+              </aside>
+            </div>
           ) : (
-            <p className="text-sm text-ink/60">
-              {result.note || "No relevant records found."}
-            </p>
+            <div className="panel px-6 py-10 text-center text-sm text-ink/55">
+              {result.note ||
+                "No records match this request. Try naming the subject or document type more specifically."}
+            </div>
           )}
         </div>
       )}

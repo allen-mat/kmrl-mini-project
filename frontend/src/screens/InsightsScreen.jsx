@@ -1,85 +1,77 @@
 import { useEffect, useState } from "react";
 import { api, BASE } from "../api";
-import { ErrorBox, Mono, PageHeader, Spinner } from "./ui";
+import { ErrorBox, PageHeader, SectionCard, Spinner, StatStrip } from "./ui";
 
-function StatTile({ value, label, sub }) {
-  return (
-    <div className="rounded-xl border border-ink/10 bg-surface p-4">
-      <Mono className="text-2xl font-medium text-brand">{value}</Mono>
-      <div className="text-xs text-ink/50">{label}</div>
-      {sub && <div className="mt-0.5 text-[11px] text-ink/40">{sub}</div>}
-    </div>
-  );
-}
-
-// Horizontal bar list: one series (brand hue), sorted by value, each bar
+// Horizontal bar list: one series in jade, sorted by value, each bar
 // direct-labeled with name + count so the chart doubles as its own table.
-function BarList({ title, data, hoverNoun }) {
+function BarList({ title, data }) {
   const entries = Object.entries(data || {}).sort((a, b) => b[1] - a[1]);
   const max = Math.max(1, ...entries.map(([, v]) => v));
   return (
-    <div className="rounded-xl border border-ink/10 bg-surface p-5">
-      <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-ink/70">
-        {title}
-      </h3>
+    <SectionCard title={title}>
       {entries.length === 0 && (
-        <div className="text-sm text-ink/40">No data yet.</div>
+        <div className="text-sm text-ink/40">Nothing indexed yet.</div>
       )}
-      <div className="space-y-2">
+      <ul className="space-y-2.5">
         {entries.map(([name, count]) => (
-          <div
+          <li
             key={name}
-            title={`${name}: ${count} ${hoverNoun}`}
-            className="group grid grid-cols-[7rem_1fr_2rem] items-center gap-2"
+            title={`${name}: ${count} document${count === 1 ? "" : "s"}`}
+            className="group grid grid-cols-[8rem_1fr_2rem] items-center gap-3"
           >
-            <div className="truncate text-xs text-ink/70">{name}</div>
-            <div className="h-4 rounded-r bg-ink/5">
-              <div
-                className="h-4 rounded-r bg-brand/80 transition-colors group-hover:bg-brand"
+            <span className="truncate text-[13px] text-ink/65 group-hover:text-ink">
+              {name}
+            </span>
+            <span className="h-2 rounded-full bg-ink/5">
+              <span
+                className="block h-full rounded-full bg-brand/70 transition-colors group-hover:bg-brand"
                 style={{ width: `${(count / max) * 100}%` }}
               />
-            </div>
-            <div className="text-right text-xs font-semibold text-ink/80">
+            </span>
+            <span className="text-right text-[13px] tabular-nums text-ink/80">
               {count}
-            </div>
-          </div>
+            </span>
+          </li>
         ))}
-      </div>
-    </div>
+      </ul>
+    </SectionCard>
   );
 }
 
-// Vertical month columns; labels under each column, count above on hover.
+// Vertical month columns; count above each, month below.
 function Timeline({ data }) {
   const entries = Object.entries(data || {});
   const max = Math.max(1, ...entries.map(([, v]) => v));
   return (
-    <div className="rounded-xl border border-ink/10 bg-surface p-5">
-      <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-ink/70">
-        Documents processed per month
-      </h3>
+    <SectionCard title="Documents processed per month">
       {entries.length === 0 && (
-        <div className="text-sm text-ink/40">No data yet.</div>
+        <div className="text-sm text-ink/40">Nothing indexed yet.</div>
       )}
-      <div className="flex items-end gap-2" style={{ height: "9rem" }}>
+      <div className="flex items-end gap-3 border-b border-line" style={{ height: "10rem" }}>
         {entries.map(([month, count]) => (
           <div
             key={month}
-            title={`${month}: ${count} document(s)`}
-            className="group flex h-full flex-1 flex-col items-center justify-end gap-1"
+            title={`${month}: ${count} document${count === 1 ? "" : "s"}`}
+            className="group flex h-full flex-1 flex-col items-center justify-end gap-1.5"
           >
-            <div className="text-[10px] font-semibold text-ink/0 group-hover:text-ink/70">
+            <span className="text-[11px] tabular-nums text-ink/45 group-hover:text-ink">
               {count}
-            </div>
-            <div
-              className="w-full max-w-10 rounded-t bg-brand/80 group-hover:bg-brand"
+            </span>
+            <span
+              className="w-full max-w-9 rounded-t bg-brand/70 group-hover:bg-brand"
               style={{ height: `${(count / max) * 100}%`, minHeight: 3 }}
             />
-            <div className="text-[10px] text-ink/50">{month}</div>
           </div>
         ))}
       </div>
-    </div>
+      <div className="mt-2 flex gap-3">
+        {entries.map(([month]) => (
+          <span key={month} className="flex-1 text-center text-[11px] text-ink/40">
+            {month}
+          </span>
+        ))}
+      </div>
+    </SectionCard>
   );
 }
 
@@ -90,29 +82,33 @@ function ActionsFeed() {
   }, []);
   if (!actions?.length) return null;
   return (
-    <div className="mb-5 rounded-xl border border-accent/40 bg-accent/5 p-5">
-      <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-ink/70">
-        ⏰ Needs attention — deadlines found in documents
-      </h3>
-      <div className="space-y-1.5">
+    <section className="mb-6 rounded-[14px] border border-accent/25 bg-accent/[0.04]">
+      <div className="flex items-baseline justify-between gap-4 border-b border-accent/15 px-5 py-4 sm:px-6">
+        <h3 className="text-[15px] font-semibold text-accent">
+          Deadlines found in documents
+        </h3>
+        <span className="text-[13px] text-ink/45">{actions.length} in total</span>
+      </div>
+      <ul className="divide-y divide-line">
         {actions.slice(0, 8).map((a, i) => (
-          <div key={i} className="flex items-baseline gap-2 text-sm">
-            <span className="shrink-0 font-mono text-xs font-semibold text-amber-700 dark:text-amber-300">
-              {a.date || "no date"}
-            </span>
-            <span className="min-w-0 truncate text-ink/80">{a.what}</span>
-            <span className="ml-auto shrink-0 text-xs text-ink/40">
+          <li
+            key={i}
+            className="grid gap-1 px-5 py-3 text-sm sm:grid-cols-[7rem_1fr_auto] sm:gap-4 sm:px-6"
+          >
+            <span className="tabular-nums text-accent">{a.date || "No date"}</span>
+            <span className="min-w-0 text-ink/80">{a.what}</span>
+            <span className="truncate text-xs text-ink/40 sm:max-w-[14rem] sm:text-right">
               {a.filename}
             </span>
-          </div>
+          </li>
         ))}
-        {actions.length > 8 && (
-          <div className="text-xs text-ink/40">
-            +{actions.length - 8} more
-          </div>
-        )}
-      </div>
-    </div>
+      </ul>
+      {actions.length > 8 && (
+        <div className="border-t border-line px-5 py-3 text-xs text-ink/45 sm:px-6">
+          {actions.length - 8} more in the calendar export
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -125,81 +121,76 @@ export default function InsightsScreen() {
   }, []);
 
   if (error) return <ErrorBox message={error} />;
-  if (!stats) return <Spinner label="crunching archive statistics…" />;
+  if (!stats) return <Spinner label="Reading archive statistics…" />;
 
   return (
     <div>
       <PageHeader
-        title="Archive insights"
+        title="Insights"
         actions={
           <>
             <a
               href={`${BASE}/documents/actions.ics`}
               download
-              className="rounded-lg border border-ink/15 px-3 py-1.5 text-xs font-semibold text-ink/60 hover:border-brand hover:text-brand"
-              title="Import extracted deadlines into Outlook / Google Calendar"
+              className="btn btn-quiet btn-sm"
+              title="Import extracted deadlines into Outlook or Google Calendar"
             >
-              📅 Calendar (.ics)
+              Deadlines (.ics)
             </a>
             <a
               href={`${BASE}/documents/digest.md`}
               download
-              className="rounded-lg border border-ink/15 px-3 py-1.5 text-xs font-semibold text-ink/60 hover:border-brand hover:text-brand"
-              title="Markdown digest of the last 7 days per department"
+              className="btn btn-quiet btn-sm"
+              title="Markdown digest of the last 7 days, per department"
             >
-              🗞 Weekly digest
+              Weekly digest
             </a>
             {stats.corrected > 0 && (
               <a
                 href={`${BASE}/documents/corrections/export.jsonl`}
                 download
-                className="rounded-lg border border-brand px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand/5"
+                className="btn btn-quiet btn-sm"
               >
-                ↓ Corrections (JSONL)
+                Corrections (JSONL)
               </a>
             )}
           </>
         }
       >
-        What's in the archive, how confident the classifier was, and where a
-        human should look first.
+        What the archive holds, how sure the classifier was, and where a person
+        should look first.
       </PageHeader>
 
-      <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile value={stats.total} label="documents indexed" />
-        <StatTile
-          value={
-            stats.avg_confidence != null
-              ? `${(stats.avg_confidence * 100).toFixed(0)}%`
-              : "—"
-          }
-          label="avg classifier confidence"
-        />
-        <StatTile
-          value={stats.low_confidence}
-          label="low-confidence docs"
-          sub="< 70% — worth a human look"
-        />
-        <StatTile
-          value={stats.corrected}
-          label="labels corrected"
-          sub="human-in-the-loop fixes"
-        />
-      </div>
+      <StatStrip
+        className="mb-6"
+        items={[
+          { value: stats.total, label: "Documents indexed" },
+          {
+            value:
+              stats.avg_confidence != null
+                ? `${(stats.avg_confidence * 100).toFixed(0)}%`
+                : "–",
+            label: "Average confidence",
+          },
+          {
+            value: stats.low_confidence,
+            label: "Low confidence",
+            meta: "Below 70%, worth a look",
+            tone: stats.low_confidence ? "accent" : undefined,
+          },
+          {
+            value: stats.corrected,
+            label: "Labels corrected",
+            meta: "By a person",
+          },
+        ]}
+      />
 
       <ActionsFeed />
 
-      <div className="mb-5 grid gap-5 md:grid-cols-2">
-        <BarList
-          title="By department"
-          data={stats.by_department}
-          hoverNoun="document(s)"
-        />
-        <BarList
-          title="By document type"
-          data={stats.by_doc_type}
-          hoverNoun="document(s)"
-        />
+      <div className="mb-6 grid gap-6 md:grid-cols-2">
+        <BarList title="By department" data={stats.by_department} />
+        <BarList title="By document type" data={stats.by_doc_type} />
       </div>
 
       <Timeline data={stats.by_month} />
