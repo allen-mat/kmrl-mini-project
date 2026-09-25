@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { api, askStream } from "../api";
-import { Badge, ErrorBox, Mono, PageHeader, SectionCard } from "./ui";
+import { Badge, ErrorBox, PageHeader } from "./ui";
 
-// Renders "…text [1] more [2]…" with the [n] citations as styled chips.
+// Renders "…text [1] more [2]…" with the [n] citations as jade markers.
 function AnswerText({ text }) {
   const parts = text.split(/(\[\d+\])/g);
   return (
-    <div className="whitespace-pre-wrap text-sm leading-relaxed text-ink/80">
+    <div className="whitespace-pre-wrap text-[15px] leading-7 text-ink/85">
       {parts.map((p, i) => {
         const m = p.match(/^\[(\d+)\]$/);
         return m ? (
           <sup
             key={i}
-            className="mx-0.5 rounded bg-brand/10 px-1 py-0.5 text-[10px] font-bold text-brand"
+            className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-brand/15 px-1 text-[10px] font-semibold text-brand"
           >
             {m[1]}
           </sup>
@@ -28,38 +28,36 @@ function Sources({ sources }) {
   const [open, setOpen] = useState(false);
   if (!sources?.length) return null;
   return (
-    <div className="mt-4 border-t border-ink/8 pt-3">
+    <div className="mt-4">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="text-[11px] font-bold uppercase tracking-[0.18em] text-ink/48 hover:text-brand"
+        aria-expanded={open}
+        className="text-[13px] text-ink/50 hover:text-brand"
       >
         {open ? "Hide" : "Show"} {sources.length} source
         {sources.length > 1 ? "s" : ""}
       </button>
       {open && (
-        <div className="mt-2 space-y-2">
+        <ol className="mt-3 divide-y divide-line rounded-xl border border-line">
           {sources.map((s) => (
-            <div
-              key={s.n}
-              className="rounded-2xl border border-ink/8 bg-paper/70 px-3 py-3 text-xs"
-            >
-              <div className="flex items-start gap-2">
-                <span className="mt-0.5 shrink-0 rounded-full bg-brand/10 px-2 py-0.5 font-bold text-brand">
+            <li key={s.n} className="flex gap-3 px-4 py-3 text-sm">
+              <span className="mt-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded bg-brand/15 px-1 text-[11px] font-semibold text-brand">
                 {s.n}
-                </span>
-                <div className="min-w-0">
-                  <div className="font-semibold">{s.filename}</div>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {s.department && <Badge>{s.department}</Badge>}
-                    {s.doc_type && <Badge tone="amber">{s.doc_type}</Badge>}
-                  </div>
-                  <div className="mt-2 text-ink/52">{s.snippet}…</div>
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-ink">{s.filename}</span>
+                  {s.department && <Badge>{s.department}</Badge>}
+                  {s.doc_type && <Badge tone="plain">{s.doc_type}</Badge>}
+                </div>
+                <div className="mt-1 text-[13px] leading-5 text-ink/45">
+                  {s.snippet}…
                 </div>
               </div>
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
       )}
     </div>
   );
@@ -162,99 +160,68 @@ export default function AskScreen() {
 
   return (
     <div>
-      <PageHeader title="Ask the archive" eyebrow="Grounded Q&A">
-        Follow-up questions welcome — the assistant remembers the thread.
-        Answers come only from indexed documents, with citations.
+      <PageHeader title="Ask the archive">
+        Ask a question and follow up on it. Answers are drawn only from indexed
+        documents, and each claim cites the record it came from.
       </PageHeader>
 
       {error && <ErrorBox message={error} />}
 
-      <div className="grid gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
-        <SectionCard
-          title="Conversation registry"
-          eyebrow="Threads"
-          description="Reopen earlier questions or start a fresh thread."
-          className="self-start xl:sticky xl:top-6"
-        >
-          <button
-            onClick={newChat}
-            className="w-full rounded-2xl border border-brand px-4 py-3 text-sm font-semibold text-brand hover:bg-brand/5"
-          >
-            Start new chat
+      <div className="grid gap-8 lg:grid-cols-[13rem_minmax(0,1fr)]">
+        <aside className="self-start lg:sticky lg:top-12">
+          <button onClick={newChat} className="btn btn-quiet btn-sm w-full">
+            New conversation
           </button>
-          <div className="mt-4 space-y-2 xl:max-h-[34rem] xl:overflow-y-auto xl:pr-1">
+          <div className="label mt-6 mb-2 px-2">History</div>
+          <div className="space-y-0.5 lg:max-h-[30rem] lg:overflow-y-auto">
             {convs.length === 0 && (
-              <div className="rounded-2xl border border-ink/8 bg-paper/65 px-4 py-3 text-sm text-ink/54">
-                No saved conversations yet.
-              </div>
+              <p className="px-2 text-sm text-ink/40">
+                Past conversations appear here.
+              </p>
             )}
             {convs.map((c) => (
               <div
                 key={c.id}
-                className={`group rounded-2xl border px-3 py-3 transition ${
-                  c.id === convId
-                    ? "border-brand/24 bg-brand/8"
-                    : "border-ink/8 bg-paper/70 hover:border-brand/18 hover:bg-brand/4"
+                className={`group flex items-center rounded-lg transition-colors ${
+                  c.id === convId ? "bg-raised" : "hover:bg-raised/60"
                 }`}
               >
-                <div className="flex items-start gap-2">
-                  <button
-                    onClick={() => openConversation(c.id)}
-                    className="min-w-0 flex-1 text-left"
-                    title={c.title}
-                  >
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/42">
-                      Thread
-                    </div>
-                    <div className="mt-1 truncate text-sm font-semibold">
-                      {c.title}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removeConversation(c.id)}
-                    title="Delete conversation"
-                    className="rounded-full px-2 py-1 text-ink/38 hover:bg-red-50 hover:text-red-500"
-                  >
-                    ×
-                  </button>
-                </div>
+                <button
+                  onClick={() => openConversation(c.id)}
+                  title={c.title}
+                  className={`min-w-0 flex-1 truncate px-2 py-2 text-left text-sm ${
+                    c.id === convId ? "text-ink" : "text-ink/60"
+                  }`}
+                >
+                  {c.title}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeConversation(c.id)}
+                  aria-label={`Delete conversation ${c.title}`}
+                  className="mr-1 rounded px-1.5 text-ink/30 opacity-0 group-hover:opacity-100 hover:text-danger focus:opacity-100"
+                >
+                  ×
+                </button>
               </div>
             ))}
           </div>
-        </SectionCard>
+        </aside>
 
-        <div className="surface-panel rounded-[2rem] p-4 sm:p-5">
-          <div className="flex flex-wrap items-center gap-2 border-b border-ink/8 pb-4">
-            <Badge>Local retrieval only</Badge>
-            <Badge tone="plain">Citations required</Badge>
-            <Badge tone="amber">
-              {streaming ? "Generating reply" : convId ? "Existing thread" : "New thread"}
-            </Badge>
-            {convId && (
-              <Mono className="text-xs text-ink/44">
-                {convId.slice(0, 8)}
-              </Mono>
-            )}
-          </div>
-
-          <div className="mt-4 min-h-[24rem]">
+        <div className="flex min-h-[32rem] flex-col">
+          <div className="flex-1">
             {messages.length === 0 && (
-              <div className="rounded-[1.75rem] border border-dashed border-brand/25 bg-brand/4 px-5 py-8 text-center">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/42">
-                  Start with a grounded question
-                </div>
-                <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-ink/58">
-                  The assistant searches indexed passages, drafts an answer from
-                  those passages, and cites the supporting records inline.
+              <div className="py-6">
+                <p className="display text-[26px] text-ink/85">
+                  What would you like to know?
                 </p>
-                <div className="mt-5 flex flex-wrap justify-center gap-2">
+                <div className="mt-6 space-y-2">
                   {EXAMPLES.map((ex) => (
                     <button
                       key={ex}
                       type="button"
                       onClick={() => send(ex)}
-                      className="rounded-full border border-ink/10 bg-paper/80 px-3 py-1.5 text-xs text-ink/68 hover:border-brand hover:text-brand"
+                      className="block w-full rounded-xl border border-line px-4 py-3 text-left text-sm text-ink/65 transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
                     >
                       {ex}
                     </button>
@@ -263,33 +230,33 @@ export default function AskScreen() {
               </div>
             )}
 
-            <div className="space-y-4">
+            <div className="space-y-8">
               {messages.map((m, i) =>
                 m.role === "user" ? (
                   <div key={i} className="flex justify-end">
-                    <div className="max-w-[88%] rounded-[1.6rem] rounded-br-md bg-brand px-4 py-3 text-sm leading-6 text-white shadow-[0_12px_30px_rgba(13,110,99,0.18)]">
+                    <div className="max-w-[80%] rounded-2xl rounded-br-md bg-raised px-4 py-3 text-[15px] leading-6 text-ink">
                       {m.content}
                     </div>
                   </div>
                 ) : (
-                  <div
-                    key={i}
-                    className="rounded-[1.6rem] rounded-bl-md border border-ink/8 bg-paper/72 px-4 py-4 shadow-[0_10px_24px_rgba(12,38,32,0.05)]"
-                  >
-                    <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/42">
-                      Grounded answer
+                  <div key={i} className="flex gap-4">
+                    <span
+                      aria-hidden="true"
+                      className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full border-2 border-brand"
+                    />
+                    <div className="min-w-0 flex-1">
+                      {m.content ? (
+                        <AnswerText text={m.content} />
+                      ) : (
+                        <span className="text-sm text-ink/45">
+                          Reading the relevant records…
+                        </span>
+                      )}
+                      {m.pending && m.content && (
+                        <span className="ml-1 inline-block h-4 w-[3px] animate-pulse bg-brand align-text-bottom" />
+                      )}
+                      <Sources sources={m.sources} />
                     </div>
-                    {m.content ? (
-                      <AnswerText text={m.content} />
-                    ) : (
-                      <span className="text-sm text-ink/42">
-                        retrieving passages, drafting reply…
-                      </span>
-                    )}
-                    {m.pending && m.content && (
-                      <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-brand align-text-bottom" />
-                    )}
-                    <Sources sources={m.sources} />
                   </div>
                 ),
               )}
@@ -302,41 +269,37 @@ export default function AskScreen() {
               e.preventDefault();
               send();
             }}
-            className="mt-5 border-t border-ink/8 pt-4"
+            className="panel sticky bottom-4 mt-8 p-2 focus-within:border-brand/40"
           >
-            <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-ink/42">
-              Question
-            </label>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <textarea
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-                rows={3}
-                placeholder={
-                  messages.length
-                    ? "Ask a follow-up question..."
-                    : 'e.g. "what did the last safety audit flag?"'
+            <textarea
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  send();
                 }
-                className="min-h-[7rem] flex-1 rounded-2xl border border-ink/12 bg-paper/80 px-4 py-3 text-sm leading-6 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/15"
-              />
-              <div className="flex flex-col justify-between gap-3 sm:w-44">
-                <button
-                  type="submit"
-                  disabled={streaming || !question.trim()}
-                  className="rounded-2xl bg-brand px-6 py-3 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
-                >
-                  {streaming ? "Working…" : "Ask archive"}
-                </button>
-                <div className="text-xs leading-5 text-ink/42">
-                  Use <Mono>Cmd/Ctrl + Enter</Mono> to send quickly.
-                </div>
-              </div>
+              }}
+              rows={2}
+              aria-label="Question"
+              placeholder={
+                messages.length
+                  ? "Ask a follow-up"
+                  : "What did the last safety audit flag?"
+              }
+              className="block w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-6 text-ink outline-none placeholder:text-ink/32"
+            />
+            <div className="flex items-center justify-between gap-3 px-3 pb-1">
+              <span className="text-xs text-ink/35">
+                ⌘/Ctrl + Enter to send
+              </span>
+              <button
+                type="submit"
+                disabled={streaming || !question.trim()}
+                className="btn btn-primary btn-sm"
+              >
+                {streaming ? "Answering…" : "Ask"}
+              </button>
             </div>
           </form>
         </div>

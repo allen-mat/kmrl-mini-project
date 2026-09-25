@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Badge, ErrorBox, PageHeader, Spinner } from "./ui";
+import { Badge, ErrorBox, Mono, PageHeader, Spinner } from "./ui";
 
 export default function OrganizeScreen() {
   const [folder, setFolder] = useState("");
@@ -25,89 +25,99 @@ export default function OrganizeScreen() {
 
   return (
     <div>
-      <PageHeader title="Auto-organize a folder">
-        Classifies every file and proposes a consistent name and folder:
-        <code className="mx-1 rounded bg-ink/5 px-1.5 py-0.5 font-mono text-xs">
-          date_department_type_subject.ext
-        </code>
-        Originals are <strong>copied, never moved or deleted</strong>.
+      <PageHeader title="Organize a folder">
+        Classifies every file in a folder and proposes a consistent name and
+        location, in the form <Mono className="text-ink/80">date_department_type_subject</Mono>.
+        Originals are copied, never moved or deleted.
       </PageHeader>
 
-      <div className="mb-6 flex gap-2">
+      <div className="panel flex flex-col gap-2 p-2 sm:flex-row sm:items-center">
         <input
           value={folder}
           onChange={(e) => setFolder(e.target.value)}
-          placeholder="Folder path (empty = data/archive)"
-          className="flex-1 rounded-lg border border-ink/15 bg-surface px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+          aria-label="Folder path"
+          placeholder="Folder path, e.g. data/demo_corpus (blank uses data/archive)"
+          className="min-w-0 flex-1 bg-transparent px-4 py-3 font-mono text-sm text-ink outline-none placeholder:font-sans placeholder:text-ink/32"
         />
         <button
           onClick={() => run(false)}
           disabled={busy}
-          className="rounded-lg border-2 border-brand px-5 py-3 text-sm font-semibold text-brand hover:bg-brand/5 disabled:opacity-40"
+          className="btn btn-quiet"
         >
-          Preview (dry run)
+          Preview
         </button>
         <button
           onClick={() => run(true)}
           disabled={busy || !plan || plan.mode === "apply"}
-          title={!plan ? "Preview first" : ""}
-          className="rounded-lg bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
+          title={!plan ? "Preview the plan first" : undefined}
+          className="btn btn-primary"
         >
-          Apply (copy files)
+          Copy into place
         </button>
       </div>
+      <p className="mt-2 px-1 text-xs text-ink/40">
+        Preview first. Nothing is written until you copy.
+      </p>
 
-      {busy && (
-        <Spinner label="classifying every file in the folder — this runs the full pipeline per file…" />
-      )}
-      {error && <ErrorBox message={error} />}
+      <div className="mt-8">
+        {busy && (
+          <Spinner label="Classifying each file in the folder. This runs the full pipeline per file, so it can take a while…" />
+        )}
+        {error && <ErrorBox message={error} />}
+      </div>
 
       {plan && !busy && (
         <div>
-          <div className="mb-3 flex items-center gap-3 text-sm">
-            <Badge tone={plan.mode === "apply" ? "teal" : "amber"}>
-              {plan.mode === "apply" ? "APPLIED" : "DRY RUN"}
-            </Badge>
-            <span className="text-ink/60">
-              {plan.planned} file(s) planned · {plan.failed} failed ·{" "}
-              {plan.folder}
+          <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+            <span
+              className={`inline-flex items-center gap-2 font-medium ${
+                plan.mode === "apply" ? "text-brand" : "text-accent"
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-current" />
+              {plan.mode === "apply" ? "Copied" : "Preview only"}
+            </span>
+            <span className="text-ink/50">
+              {plan.planned} planned, {plan.failed} failed, from{" "}
+              <Mono>{plan.folder}</Mono>
             </span>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-ink/10 bg-surface shadow-sm">
+          <ul className="panel divide-y divide-line overflow-hidden">
+            {plan.entries.length === 0 && plan.errors.length === 0 && (
+              <li className="px-6 py-10 text-center text-sm text-ink/50">
+                That folder has no files to organize. Check the path.
+              </li>
+            )}
             {plan.entries.map((e, i) => (
-              <div
-                key={i}
-                className="border-b border-ink/5 px-5 py-3 text-sm last:border-0"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="font-semibold">{e.file}</span>
+              <li key={i} className="px-5 py-4 sm:px-6">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <span className="min-w-0 truncate text-sm text-ink/85">
+                    {e.file}
+                  </span>
                   {e.kind === "cad" ? (
-                    <Badge tone="amber">catalogued</Badge>
+                    <Badge tone="amber">CAD, catalogued</Badge>
                   ) : (
-                    <span className="flex gap-1.5">
+                    <span className="flex shrink-0 gap-1.5">
                       <Badge>{e.department}</Badge>
-                      <Badge tone="amber">{e.doc_type}</Badge>
+                      <Badge tone="plain">{e.doc_type}</Badge>
                     </span>
                   )}
                 </div>
                 {e.destination && (
-                  <div className="mt-1 truncate font-mono text-xs text-ink/50">
-                    → {e.destination}
+                  <div className="mt-1.5 truncate font-mono text-xs text-brand/80">
+                    {e.destination}
                   </div>
                 )}
-              </div>
+              </li>
             ))}
             {plan.errors.map((e, i) => (
-              <div
-                key={`err-${i}`}
-                className="border-b border-ink/5 bg-red-50 px-5 py-3 text-sm last:border-0"
-              >
-                <span className="font-semibold">{e.file}</span>
-                <span className="ml-2 text-xs text-red-700">{e.error}</span>
-              </div>
+              <li key={`err-${i}`} className="bg-danger/5 px-5 py-4 text-sm sm:px-6">
+                <span className="text-ink/85">{e.file}</span>
+                <span className="ml-2 text-danger">{e.error}</span>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
     </div>

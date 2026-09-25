@@ -1,13 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import {
-  Badge,
-  ErrorBox,
-  PageHeader,
-  SectionCard,
-  Spinner,
-  StatCard,
-} from "./ui";
+import { Badge, ErrorBox, PageHeader, SectionCard } from "./ui";
 
 const POLL_MS = 2000;
 
@@ -94,180 +87,166 @@ export default function UploadScreen() {
   const processing = items.filter((i) => i.status === "processing").length;
   const record = items.find((i) => i.status === "ready")?.record ?? null;
 
+  const ready = items.filter((i) => i.status === "ready").length;
+
   return (
     <div>
-      <PageHeader title="Upload documents" eyebrow="Ingestion">
-        Files are accepted instantly; the pipeline (convert → classify →
-        summarize → index) runs in the background on this machine. You can
-        keep working — results appear below as they finish.
+      <PageHeader title="Upload">
+        Files are accepted straight away. Converting, classifying, summarizing
+        and indexing run in the background on this machine, so you can keep
+        working while they finish.
       </PageHeader>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.85fr)]">
-        <SectionCard
-          title="Drop files into the queue"
-          eyebrow="Upload bay"
-          description="Officers can add multiple files at once. Processing continues in the background while you browse the archive."
-        >
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOver(false);
-              handleFiles(e.dataTransfer.files);
-            }}
-            onClick={() => inputRef.current?.click()}
-            className={`cursor-pointer rounded-[1.75rem] border-2 border-dashed px-6 py-12 text-center transition-colors ${
-              dragOver
-                ? "border-brand bg-brand/6"
-                : "border-ink/12 bg-paper/72 hover:border-brand/35"
-            }`}
-          >
-            <input
-              ref={inputRef}
-              type="file"
-              multiple
-              hidden
-              onChange={(e) => handleFiles(e.target.files)}
-            />
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-brand/18 bg-brand/8 font-display text-xl font-bold text-brand">
-              IN
-            </div>
-            <div className="font-display text-xl font-bold">
-              Drop files here, or click to choose
-            </div>
-            <div className="mx-auto mt-2 max-w-xl text-sm leading-6 text-ink/56">
-              PDF, DOCX, XLSX, scans/images, email, DXF, and DWG are supported.
-              Files are queued immediately, then processed one by one.
-            </div>
-          </div>
-        </SectionCard>
-
-        <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-1">
-          <StatCard
-            value={items.length}
-            label="uploads this session"
-            tone="plain"
-          />
-          <StatCard
-            value={processing}
-            label="currently processing"
-            tone="amber"
-          />
-          <StatCard
-            value={items.filter((i) => i.status === "ready").length}
-            label="completed"
-            tone="teal"
-          />
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragOver(true);
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          handleFiles(e.dataTransfer.files);
+        }}
+        onClick={() => inputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            inputRef.current?.click();
+          }
+        }}
+        role="button"
+        tabIndex={0}
+        className={`flex cursor-pointer flex-col items-center rounded-2xl border border-dashed px-6 py-16 text-center transition-colors ${
+          dragOver
+            ? "border-brand bg-brand/5"
+            : "border-line-strong bg-surface hover:border-brand/40"
+        }`}
+      >
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => handleFiles(e.target.files)}
+        />
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="h-8 w-8 text-brand">
+          <path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+        <div className="display mt-5 text-[26px] text-ink">
+          Drop files here, or choose them
+        </div>
+        <div className="mt-2 max-w-md text-sm leading-6 text-ink/50">
+          PDF, Word, Excel, scanned images, email, and DXF or DWG drawings.
+          Several at once is fine.
         </div>
       </div>
 
-      {processing > 0 && (
-        <Spinner
-          label={`processing ${processing} document${
-            processing > 1 ? "s" : ""
-          } in the background — converting, classifying, summarizing, indexing…`}
-        />
+      {error && (
+        <div className="mt-5">
+          <ErrorBox message={error} />
+        </div>
       )}
-      {error && <ErrorBox message={error} />}
+
+      {items.length > 0 && (
+        <SectionCard
+          flush
+          className="mt-8"
+          title="This session"
+          actions={
+            <span className="text-[13px] text-ink/50">
+              {ready} of {items.length} done
+              {processing > 0 && (
+                <span className="ml-2 inline-flex items-center gap-1.5 text-accent">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                  {processing} processing
+                </span>
+              )}
+            </span>
+          }
+        >
+          <ul className="divide-y divide-line">
+            {items.map((i) => (
+              <li
+                key={i.key}
+                className="flex flex-col gap-2 px-5 py-3.5 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6"
+              >
+                <span className="truncate text-ink/85">{i.filename}</span>
+                <span className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {i.status === "processing" && (
+                    <span className="text-[13px] text-ink/45">
+                      Converting, classifying, indexing…
+                    </span>
+                  )}
+                  {i.status === "error" && (
+                    <span className="text-[13px] text-danger">
+                      Failed: {i.error || "unknown error"}
+                    </span>
+                  )}
+                  {i.status === "ready" && i.record?.kind === "cad" && (
+                    <Badge tone="amber">CAD drawing, catalogued</Badge>
+                  )}
+                  {i.status === "ready" && i.record?.kind === "document" && (
+                    <>
+                      <Badge>{i.record.classification.department}</Badge>
+                      <Badge tone="plain">
+                        {i.record.classification.doc_type}
+                      </Badge>
+                    </>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
 
       {record && record.kind === "document" && (
-        <SectionCard
-          title="Latest processed document"
-          eyebrow="Ready"
-          className="mt-5"
-        >
-          <div className="mb-3 flex items-center justify-between">
-            <div className="font-semibold">{record.filename}</div>
-            <Badge tone="plain">{record.chunks_indexed} chunks indexed</Badge>
-          </div>
-          <div className="mb-4 flex flex-wrap gap-1.5">
+        <SectionCard className="mt-6" title="Latest finished">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="font-medium text-ink">{record.filename}</span>
             <Badge>{record.classification.department}</Badge>
-            <Badge tone="amber">{record.classification.doc_type}</Badge>
-            {record.classification.date && (
-              <Badge tone="plain">{record.classification.date}</Badge>
-            )}
-            <Badge tone="plain">
-              confidence {(record.classification.confidence * 100).toFixed(0)}%
-            </Badge>
+            <Badge tone="plain">{record.classification.doc_type}</Badge>
+            <span className="text-[13px] text-ink/45">
+              {record.classification.date && `${record.classification.date}, `}
+              {(record.classification.confidence * 100).toFixed(0)}% confident,{" "}
+              {record.chunks_indexed} passages
+            </span>
           </div>
-          <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-brand">
-            Summary
-          </h3>
-          <p className="mb-3 text-sm text-ink/80">{record.summary.summary}</p>
+          {record.summary.summary && (
+            <p className="mt-4 max-w-3xl text-[15px] leading-7 text-ink/75">
+              {record.summary.summary}
+            </p>
+          )}
           {record.summary.key_points?.length > 0 && (
-            <>
-              <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-brand">
-                Key points
-              </h3>
-              <ul className="list-disc space-y-1 pl-5 text-sm text-ink/80">
-                {record.summary.key_points.map((kp, i) => (
-                  <li key={i}>{kp}</li>
-                ))}
-              </ul>
-            </>
+            <ul className="mt-4 max-w-3xl space-y-2">
+              {record.summary.key_points.map((kp, i) => (
+                <li key={i} className="flex gap-3 text-sm leading-6 text-ink/65">
+                  <span aria-hidden="true" className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-brand/70" />
+                  {kp}
+                </li>
+              ))}
+            </ul>
           )}
         </SectionCard>
       )}
 
       {record && record.kind === "cad" && (
-        <SectionCard
-          title="Latest processed drawing"
-          eyebrow="CAD handling"
-          className="mt-5 border-accent/30 bg-accent/6"
-        >
-          <div className="mb-2 font-semibold">{record.filename}</div>
-          <p className="mb-3 text-sm text-ink/70">
-            Engineering drawing detected — <strong>catalogued, not
-            converted</strong>. Metadata and annotations are indexed for
-            search; the original file is untouched.
+        <SectionCard className="mt-6" title="Latest finished drawing">
+          <div className="font-medium text-ink">{record.filename}</div>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-ink/60">
+            Engineering drawings are catalogued, not converted. Their metadata
+            and annotations are indexed for search and the original file is
+            left untouched.
           </p>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="mt-3 flex flex-wrap gap-1.5">
             <Badge tone="amber">{record.format?.toUpperCase()}</Badge>
             <Badge tone="plain">{record.layers?.length ?? 0} layers</Badge>
             <Badge tone="plain">
               {record.text_entities?.length ?? 0} text annotations
             </Badge>
           </div>
-        </SectionCard>
-      )}
-
-      {items.length > 0 && (
-        <SectionCard
-          title="Uploads this session"
-          eyebrow="Queue activity"
-          className="mt-6 overflow-hidden p-0"
-        >
-            {items.map((i) => (
-              <div
-                key={i.key}
-                className="flex flex-col gap-2 border-t border-ink/6 px-4 py-3 text-sm first:border-t-0 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <span className="truncate font-medium">{i.filename}</span>
-                <span className="flex shrink-0 flex-wrap gap-1.5">
-                  {i.status === "processing" && (
-                    <Badge tone="plain">processing…</Badge>
-                  )}
-                  {i.status === "error" && (
-                    <Badge tone="amber">failed · {i.error || "error"}</Badge>
-                  )}
-                  {i.status === "ready" && i.record?.kind === "cad" && (
-                    <Badge tone="amber">CAD · catalogued</Badge>
-                  )}
-                  {i.status === "ready" && i.record?.kind === "document" && (
-                    <>
-                      <Badge>{i.record.classification.department}</Badge>
-                      <Badge tone="amber">
-                        {i.record.classification.doc_type}
-                      </Badge>
-                    </>
-                  )}
-                </span>
-              </div>
-            ))}
         </SectionCard>
       )}
     </div>

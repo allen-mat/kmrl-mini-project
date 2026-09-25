@@ -2,9 +2,18 @@ import { useState } from "react";
 import { api, setToken } from "../api";
 
 const DEMO_ROLES = [
-  ["viewer", "search & ask only"],
-  ["officer", "+ upload, organize, fix labels"],
-  ["admin", "+ audit trail, user admin"],
+  ["viewer", "Search and ask"],
+  ["officer", "Also upload, organize, draft RTI replies, fix labels"],
+  ["admin", "Also the audit trail"],
+];
+
+// The route line again, drawn large: each station is one thing the archive
+// does, in the order a record moves through it.
+const STOPS = [
+  ["Ingest", "PDFs, scans, Word, Excel, email and CAD drawings"],
+  ["Classify", "Department and document type, by a local language model"],
+  ["Search", "By meaning, including text recovered from scans"],
+  ["Answer", "Grounded replies that cite the records they came from"],
 ];
 
 export default function LoginScreen({ onLogin }) {
@@ -29,148 +38,110 @@ export default function LoginScreen({ onLogin }) {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-6xl items-center py-10">
-      <div className="grid w-full gap-6 lg:grid-cols-[minmax(0,1.08fr)_minmax(22rem,0.82fr)]">
-        <section className="hero-panel rounded-[2.5rem] p-7 text-white sm:p-10">
-          <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full border-4 border-white/80 bg-brand-dark font-display text-2xl font-bold text-white shadow-[0_0_0_8px_rgba(255,255,255,0.08)]">
-              K
-            </div>
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-[0.24em] text-white/64">
-                Kochi Metro Rail Limited
-              </div>
-              <h1 className="font-display text-3xl font-bold sm:text-4xl">
-                Document Intelligence
-              </h1>
-            </div>
-          </div>
+    <div className="min-h-screen bg-paper font-sans text-ink lg:grid lg:grid-cols-[1.15fr_1fr]">
+      <section className="flex flex-col justify-between border-b border-line px-6 py-10 sm:px-12 lg:border-b-0 lg:border-r lg:px-16 lg:py-14">
+        <div className="text-sm text-ink/50">Kochi Metro Rail Limited</div>
 
-          <div className="mt-8 max-w-2xl">
-            <div className="inline-flex rounded-full bg-white/12 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-white/78">
-              Local-first workspace
-            </div>
-            <p className="mt-4 text-base leading-7 text-white/78 sm:text-lg">
-              Search scattered records by meaning, draft grounded answers with
-              citations, and keep the archive organized without leaving this
-              machine.
-            </p>
-          </div>
+        <div className="my-12 lg:my-0">
+          <h1 className="display text-[64px] text-ink sm:text-[88px]">Docket</h1>
+          <p className="mt-5 max-w-md text-lg leading-relaxed text-ink/62">
+            The document archive, searchable by meaning and answerable in plain
+            language. Everything runs on this machine.
+          </p>
 
-          <div className="mt-8 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-[1.6rem] border border-white/12 bg-white/10 p-4 backdrop-blur">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/60">
-                Retrieval
-              </div>
-              <div className="mt-2 text-sm font-semibold">
-                Semantic archive search
-              </div>
-              <p className="mt-1 text-sm leading-6 text-white/68">
-                Queries work on meaning, not exact filenames or keywords.
-              </p>
-            </div>
-            <div className="rounded-[1.6rem] border border-white/12 bg-white/10 p-4 backdrop-blur">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/60">
-                Ingestion
-              </div>
-              <div className="mt-2 text-sm font-semibold">
-                Background processing
-              </div>
-              <p className="mt-1 text-sm leading-6 text-white/68">
-                Uploaded files are converted, classified, summarized, and
-                indexed locally.
-              </p>
-            </div>
-            <div className="rounded-[1.6rem] border border-white/12 bg-white/10 p-4 backdrop-blur">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/60">
-                Governance
-              </div>
-              <div className="mt-2 text-sm font-semibold">
-                Role-based access
-              </div>
-              <p className="mt-1 text-sm leading-6 text-white/68">
-                Viewer, officer, and admin roles keep archive operations clear.
-              </p>
-            </div>
-          </div>
-        </section>
+          <ol className="relative mt-12 max-w-md space-y-6">
+            <span
+              aria-hidden="true"
+              className="absolute top-2 bottom-2 left-[7px] w-[2px] rounded bg-brand/25"
+            />
+            {STOPS.map(([name, what]) => (
+              <li key={name} className="relative flex gap-5">
+                <span
+                  aria-hidden="true"
+                  className="relative z-10 mt-1 h-4 w-4 shrink-0 rounded-full border-2 border-brand bg-paper"
+                />
+                <div>
+                  <div className="font-medium text-ink">{name}</div>
+                  <div className="mt-0.5 text-sm text-ink/50">{what}</div>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
 
-        <section className="surface-panel rounded-[2.25rem] p-6 sm:p-8">
-          <div className="mb-6">
-            <div className="inline-flex rounded-full bg-brand/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-brand">
-              Sign in
-            </div>
-            <h2 className="mt-3 font-display text-2xl font-bold leading-tight">
-              Open the archive console
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-ink/58">
-              Use one of the demo accounts below. Everything stays on this
-              device, including the model, index, and processed documents.
-            </p>
-          </div>
+        <div className="text-xs text-ink/35">
+          RSET CSBS mini project, in association with KMRL
+        </div>
+      </section>
 
-          <form onSubmit={submit} className="space-y-4">
+      <section className="flex items-center px-6 py-12 sm:px-12 lg:px-16">
+        <div className="w-full max-w-sm">
+          <h2 className="display text-[34px]">Sign in</h2>
+          <p className="mt-2 text-sm text-ink/55">
+            Use your archive account, or one of the demo accounts below.
+          </p>
+
+          <form onSubmit={submit} className="mt-8 space-y-4">
             <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.18em] text-ink/48">
-                Username
-              </span>
+              <span className="label mb-1.5 block">Username</span>
               <input
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoFocus
                 autoComplete="username"
-                className="w-full rounded-2xl border border-ink/12 bg-paper/80 px-4 py-3 text-sm outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/15"
+                className="field"
               />
             </label>
             <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.18em] text-ink/48">
-                Password
-              </span>
+              <span className="label mb-1.5 block">Password</span>
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="current-password"
-                className="w-full rounded-2xl border border-ink/12 bg-paper/80 px-4 py-3 text-sm outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/15"
+                className="field"
               />
             </label>
             {error && (
-              <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900">
+              <div role="alert" className="text-sm text-danger">
                 {error}
               </div>
             )}
             <button
               type="submit"
               disabled={busy || !username || !password}
-              className="w-full rounded-2xl bg-brand py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark disabled:opacity-40"
+              className="btn btn-primary w-full py-3"
             >
               {busy ? "Signing in…" : "Sign in"}
             </button>
           </form>
 
-          <div className="mt-6 border-t border-ink/8 pt-6">
-            <div className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-ink/48">
-              Demo accounts
-            </div>
-            <div className="space-y-2">
+          <div className="mt-10">
+            <div className="label mb-2">Demo accounts</div>
+            <div className="divide-y divide-line rounded-xl border border-line">
               {DEMO_ROLES.map(([role, what]) => (
-                <div
+                <button
                   key={role}
-                  className="rounded-2xl border border-ink/8 bg-paper/65 px-4 py-3"
+                  type="button"
+                  onClick={() => {
+                    setUsername(role);
+                    setPassword(`${role}@2026`);
+                  }}
+                  className="flex w-full items-baseline justify-between gap-4 px-4 py-3 text-left transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-raised"
                 >
-                  <div className="font-mono text-sm font-medium text-brand">
-                    {role} / {role}@2026
-                  </div>
-                  <div className="mt-1 text-sm text-ink/55">{what}</div>
-                </div>
+                  <span className="font-mono text-[13px] text-brand">
+                    {role}
+                  </span>
+                  <span className="text-right text-xs text-ink/45">{what}</span>
+                </button>
               ))}
             </div>
-            <div className="mt-4 text-xs text-ink/42">
-              Local-first operation. Nothing leaves this machine.
-            </div>
+            <p className="mt-2 text-xs text-ink/35">
+              Choosing one fills in its credentials.
+            </p>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }

@@ -1,14 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import {
-  Badge,
-  ErrorBox,
-  Mono,
-  PageHeader,
-  SectionCard,
-  Spinner,
-  StatCard,
-} from "./ui";
+import { Badge, ErrorBox, Meter, Mono, PageHeader, Spinner } from "./ui";
 
 const RECENT_KEY = "kmrl.recentSearches";
 
@@ -67,189 +59,166 @@ export default function SearchScreen() {
     doSearch(query);
   }
 
+  const top = results?.results[0];
+
   return (
     <div>
-      <PageHeader title="Search the archive" eyebrow="Semantic retrieval">
-        Ask in natural language — results match by <em>meaning</em>, not
-        keywords, including text recovered from scanned PDFs.
+      <PageHeader title="Search the archive">
+        Describe what you are looking for in plain words. Results match by
+        meaning, not keywords, and include text recovered from scanned PDFs.
       </PageHeader>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(18rem,0.9fr)]">
-        <SectionCard
-          title="Run a query"
-          eyebrow="Query desk"
-          description="Use plain language. The search index understands departments, document types, and OCR'd text from scanned files."
+      <form
+        onSubmit={runSearch}
+        className="panel flex flex-col gap-2 p-2 focus-within:border-brand/40 sm:flex-row sm:items-center"
+      >
+        <div className="relative flex-1">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            className="pointer-events-none absolute top-1/2 left-4 h-[18px] w-[18px] -translate-y-1/2 text-ink/40"
+          >
+            <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+            <path d="M13 13l4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search query"
+            placeholder="Safety circulars about platform screen doors"
+            className="w-full bg-transparent py-3.5 pr-10 pl-12 text-[16px] text-ink outline-none placeholder:text-ink/32"
+          />
+          <kbd className="absolute top-1/2 right-3 hidden -translate-y-1/2 rounded border border-line-strong px-1.5 font-mono text-[11px] text-ink/40 sm:block">
+            /
+          </kbd>
+        </div>
+        <select
+          value={dept}
+          onChange={(e) => setDept(e.target.value)}
+          aria-label="Department"
+          className="field sm:w-48"
         >
-          <form onSubmit={runSearch} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.18em] text-ink/48">
-                Search prompt
-              </label>
-              <input
-                ref={inputRef}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder='e.g. "safety circulars about platform doors"'
-                className="w-full rounded-2xl border border-ink/12 bg-paper/75 px-4 py-3.5 text-sm outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/15"
-              />
-              <div className="mt-2 text-xs text-ink/44">
-                Press <Mono>/</Mono> anywhere on this page to focus the search
-                box.
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <label className="flex-1">
-                <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.18em] text-ink/48">
-                  Department filter
-                </span>
-                <select
-                  value={dept}
-                  onChange={(e) => setDept(e.target.value)}
-                  className="w-full rounded-2xl border border-ink/12 bg-paper/75 px-4 py-3 text-sm"
-                >
-                  <option value="">All departments</option>
-                  {taxonomy?.departments?.map((d) => (
-                    <option key={d}>{d}</option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="submit"
-                disabled={loading || !query.trim()}
-                className="rounded-2xl bg-brand px-6 py-3 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-40 sm:self-end"
-              >
-                {loading ? "Searching…" : "Search archive"}
-              </button>
-            </div>
-          </form>
-
-          {recent.length > 0 && !loading && (
-            <div className="mt-5 border-t border-ink/8 pt-4">
-              <div className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-ink/42">
-                Recent searches
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {recent.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => {
-                      setQuery(r);
-                      doSearch(r);
-                    }}
-                    className="rounded-full border border-ink/10 bg-paper/80 px-3 py-1.5 text-xs text-ink/68 hover:border-brand hover:text-brand"
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </SectionCard>
-
-        <SectionCard
-          title="Search notes"
-          eyebrow="Field guide"
-          description="A few cues for better results from the local index."
+          <option value="">All departments</option>
+          {taxonomy?.departments?.map((d) => (
+            <option key={d}>{d}</option>
+          ))}
+        </select>
+        <button
+          type="submit"
+          disabled={loading || !query.trim()}
+          className="btn btn-primary py-3"
         >
-          <div className="space-y-3 text-sm text-ink/62">
-            <div className="rounded-2xl border border-ink/8 bg-paper/65 p-4">
-              Mention the subject, file type, or department when you know it.
-            </div>
-            <div className="rounded-2xl border border-ink/8 bg-paper/65 p-4">
-              Broader phrases surface related records even when filenames are
-              inconsistent.
-            </div>
-            <div className="rounded-2xl border border-ink/8 bg-paper/65 p-4">
-              OCR text from scanned PDFs is indexed too, so searches can match
-              paper-origin documents.
-            </div>
-          </div>
-        </SectionCard>
+          {loading ? "Searching…" : "Search"}
+        </button>
+      </form>
+
+      {recent.length > 0 && !loading && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-2 text-sm">
+          <span className="mr-2 text-ink/40">Recent</span>
+          {recent.map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => {
+                setQuery(r);
+                doSearch(r);
+              }}
+              className="rounded-md px-2 py-1 text-ink/65 hover:bg-raised hover:text-ink"
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-8">
+        {error && <ErrorBox message={error} />}
+        {loading && <Spinner label="Searching the archive…" />}
       </div>
 
-      {error && <ErrorBox message={error} />}
-      {loading && <Spinner label="embedding query, searching the archive…" />}
-
       {results && !loading && (
-        <div className="mt-5 space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <StatCard
-              value={results.results.length}
-              label="matching documents"
-              tone="teal"
-            />
-            <StatCard
-              value={results.chunks_searched}
-              label="chunks searched"
-              tone="plain"
-            />
-            <StatCard
-              value={
-                results.results[0]
-                  ? `${(results.results[0].best_score * 100).toFixed(0)}%`
-                  : "0%"
-              }
-              label="top similarity"
-              tone="amber"
-            />
+        <div>
+          <div className="mb-4 flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm text-ink/50">
+            <span>
+              <span className="font-medium text-ink">
+                {results.results.length}
+              </span>{" "}
+              document{results.results.length === 1 ? "" : "s"}
+            </span>
+            <span>
+              {results.chunks_searched} passages searched
+            </span>
+            {top && (
+              <span>
+                best match{" "}
+                <span className="font-medium text-ink">
+                  {(top.best_score * 100).toFixed(0)}%
+                </span>
+              </span>
+            )}
           </div>
 
           {results.results.length === 0 && (
-            <SectionCard
-              title="No matching documents yet"
-              eyebrow="Result set"
-              description="Upload files first, or try broader phrasing and fewer constraints."
-            >
-              Nothing indexed matches. Upload documents first, or try different
-              phrasing.
-            </SectionCard>
+            <div className="panel px-6 py-10 text-center">
+              <p className="text-ink/70">Nothing in the archive matches that.</p>
+              <p className="mt-1 text-sm text-ink/45">
+                Try broader wording, clear the department filter, or upload the
+                documents first.
+              </p>
+            </div>
           )}
-          {results.results.map((doc) => (
-            <article
-              key={doc.doc_id}
-              className="surface-panel rounded-[1.75rem] p-5 sm:p-6"
-            >
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {doc === results.results[0] && <Badge>Top match</Badge>}
-                    <h3 className="truncate text-lg font-semibold">
-                      {doc.filename}
-                    </h3>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {doc.department && <Badge>{doc.department}</Badge>}
-                    {doc.doc_type && <Badge tone="amber">{doc.doc_type}</Badge>}
-                    {doc.date && <Badge tone="plain">{doc.date}</Badge>}
-                  </div>
-                </div>
-                <div className="shrink-0 rounded-2xl border border-brand/10 bg-brand/6 px-4 py-3 text-right">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/42">
-                    Similarity
-                  </div>
-                  <Mono className="mt-1 text-2xl font-semibold text-brand">
-                    {(doc.best_score * 100).toFixed(0)}%
-                  </Mono>
-                </div>
-              </div>
 
-              {doc.summary && (
-                <p className="mt-4 text-sm leading-6 text-ink/68">
-                  {doc.summary}
-                </p>
-              )}
-              {doc.snippets?.[0] && (
-                <blockquote className="mt-4 rounded-2xl border border-accent/22 bg-accent/8 px-4 py-3 text-sm leading-6 text-ink/62">
-                  <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-ink/42">
-                    Evidence snippet
+          {results.results.length > 0 && (
+            <ol className="panel divide-y divide-line">
+              {results.results.map((doc) => (
+                <li key={doc.doc_id} className="px-5 py-5 sm:px-6">
+                  <div className="flex gap-5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <h3 className="truncate text-[16px] font-medium text-ink">
+                          {doc.filename}
+                        </h3>
+                        {doc === top && (
+                          <span className="text-xs font-medium text-accent">
+                            Best match
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {doc.department && <Badge>{doc.department}</Badge>}
+                        {doc.doc_type && <Badge tone="plain">{doc.doc_type}</Badge>}
+                        {doc.date && (
+                          <span className="ml-1 text-xs text-ink/45">
+                            {doc.date}
+                          </span>
+                        )}
+                      </div>
+                      {doc.summary && (
+                        <p className="mt-3 max-w-3xl text-sm leading-6 text-ink/65">
+                          {doc.summary}
+                        </p>
+                      )}
+                      {doc.snippets?.[0] && (
+                        <blockquote className="mt-3 max-w-3xl border-l-2 border-brand/40 pl-4 text-sm leading-6 text-ink/50 italic">
+                          …{doc.snippets[0].text}…
+                        </blockquote>
+                      )}
+                    </div>
+                    <div className="hidden shrink-0 sm:block">
+                      <Meter
+                        value={doc.best_score}
+                        tone={doc === top ? "accent" : "brand"}
+                      />
+                    </div>
                   </div>
-                  …{doc.snippets[0].text}…
-                </blockquote>
-              )}
-            </article>
-          ))}
+                  <div className="mt-3 text-xs text-ink/45 sm:hidden">
+                    <Mono>{(doc.best_score * 100).toFixed(0)}%</Mono> similarity
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
       )}
     </div>

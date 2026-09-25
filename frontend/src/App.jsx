@@ -66,25 +66,20 @@ const initialTab = () => {
   return TABS.some((t) => t.id === h) ? h : "search";
 };
 
-const initialTheme = () =>
-  localStorage.getItem("kmrl.theme") ||
-  (window.matchMedia?.("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light");
-
 // Station-sign roundel, the mark of the app.
-function Roundel() {
+function Roundel({ size = 36 }) {
   return (
-    <div className="flex h-10 w-10 items-center justify-center rounded-full border-[3px] border-white/85 bg-brand-dark font-display text-base font-bold text-white shadow-[0_0_0_5px_rgba(255,255,255,0.08)]">
-      K
-    </div>
+    <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true">
+      <circle cx="18" cy="18" r="16" fill="none" stroke="#6fcab6" strokeWidth="3" />
+      <rect x="4" y="15.5" width="28" height="5" rx="1" fill="#6fcab6" />
+      <circle cx="18" cy="18" r="4.5" fill="#0b1614" stroke="#d8b26a" strokeWidth="2" />
+    </svg>
   );
 }
 
 export default function App() {
   const [tab, setTabState] = useState(initialTab);
   const [health, setHealth] = useState(null);
-  const [theme, setTheme] = useState(initialTheme);
   const [user, setUser] = useState(undefined); // undefined=checking, null=login
 
   const setTab = (id) => {
@@ -100,11 +95,6 @@ export default function App() {
     return () => window.removeEventListener("kmrl:logout", onLogout);
   }, []);
 
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    localStorage.setItem("kmrl.theme", theme);
-  }, [theme]);
-
   function signOut() {
     setToken(null);
     setUser(null);
@@ -113,111 +103,96 @@ export default function App() {
   const llmOk = health?.llm_reachable;
 
   if (user === undefined) return null; // checking session
-  if (user === null) {
-    return (
-      <div className="min-h-screen bg-paper px-6 font-sans text-ink">
-        <LoginScreen onLogin={setUser} />
-      </div>
-    );
-  }
+  if (user === null) return <LoginScreen onLogin={setUser} />;
 
   const visibleTabs = TABS.filter((t) => canSee(t, user));
   const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : "search";
 
-  return (
-    <div className="min-h-screen bg-paper font-sans text-ink">
-      <header className="relative overflow-hidden border-b border-white/10 bg-brand text-white">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.18),transparent_34%),linear-gradient(135deg,rgba(8,74,66,0.08),rgba(8,74,66,0.42))]" />
-        <div className="relative mx-auto max-w-6xl px-6 py-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-center gap-3.5">
-              <Roundel />
-              <div>
-                <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-white/70">
-                  Kochi Metro Rail Limited
-                </div>
-                <h1 className="font-display text-xl font-bold leading-tight sm:text-2xl">
-                  Document Intelligence
-                </h1>
-                <p className="mt-0.5 text-xs text-white/70 sm:text-sm">
-                  Local archive workspace
-                </p>
-              </div>
-            </div>
+  const status = (
+    <div className="flex items-center gap-2 text-[13px] text-ink/55">
+      <span
+        className={`h-2 w-2 rounded-full ${
+          health === null ? "bg-ink/30" : llmOk ? "bg-brand" : "bg-danger"
+        }`}
+      />
+      {health === null
+        ? "Checking model…"
+        : llmOk
+          ? "Local model ready"
+          : "Local model offline"}
+    </div>
+  );
 
-            <div className="flex flex-wrap items-center gap-2 text-xs lg:justify-end">
-              {!llmOk && health !== null && (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-red-900/50 px-3 py-1.5 font-medium text-red-100">
-                  <span className="h-2 w-2 rounded-full bg-red-300" />
-                  LLM unavailable
-                </div>
-              )}
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/12 py-1 pl-3 pr-1 font-medium">
-                {user.username}
-                <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] uppercase tracking-wide">
-                  {user.role}
-                </span>
+  return (
+    <div className="min-h-screen bg-paper font-sans text-ink lg:flex">
+      <aside className="border-b border-line bg-paper lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r">
+        <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-4 lg:px-6 lg:pt-7 lg:pb-8">
+          <div className="flex items-center gap-3">
+            <Roundel />
+            <div>
+              <div className="display text-[26px] leading-none text-ink">
+                Docket
               </div>
-              <button
-                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-                title={
-                  theme === "dark"
-                    ? "Switch to light mode"
-                    : "Switch to dark mode"
-                }
-                className="rounded-full bg-white/10 px-3 py-1.5 font-medium hover:bg-white/18"
-              >
-                Theme: {theme}
-              </button>
-              <button
-                onClick={signOut}
-                title="Sign out"
-                className="rounded-full bg-white/10 px-3 py-1.5 font-medium text-white/78 hover:bg-white/18 hover:text-white"
-              >
-                Sign out
-              </button>
+              <div className="mt-1 text-xs text-ink/45">Kochi Metro Rail</div>
             </div>
           </div>
+          <button onClick={signOut} className="btn btn-quiet btn-sm lg:hidden">
+            Sign out
+          </button>
         </div>
-      </header>
 
-      <nav
-        aria-label="Sections"
-        className="border-b border-ink/10 bg-paper/75 backdrop-blur"
-      >
-        <div className="mx-auto max-w-6xl overflow-x-auto px-6 py-4">
-          <div className="metro-nav">
+        <nav
+          aria-label="Sections"
+          className="overflow-x-auto px-3 pb-3 lg:flex-1 lg:overflow-visible lg:px-3 lg:pb-0"
+        >
+          <div className="route">
             {visibleTabs.map((t) => (
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
                 aria-current={activeTab === t.id ? "page" : undefined}
-                className="metro-stop"
+                title={t.note}
+                className="station"
               >
-                <span className="dot" aria-hidden="true" />
-                <span className="stop-label">{t.label}</span>
+                <span className="stop" aria-hidden="true" />
+                {t.label}
               </button>
             ))}
           </div>
-        </div>
-      </nav>
+        </nav>
 
-      <main className="mx-auto max-w-6xl px-6 py-8 lg:py-10">
-        <div key={activeTab} className="page-enter">
-          {activeTab === "search" && <SearchScreen />}
-          {activeTab === "ask" && <AskScreen />}
-          {activeTab === "upload" && <UploadScreen />}
-          {activeTab === "documents" && <DocumentsScreen />}
-          {activeTab === "organize" && <OrganizeScreen />}
-          {activeTab === "rti" && <RTIScreen />}
-          {activeTab === "insights" && <InsightsScreen />}
-          {activeTab === "system" && <SystemScreen user={user} />}
+        <div className="hidden border-t border-line px-6 py-5 lg:block">
+          {status}
+          <div className="mt-4 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="truncate text-sm font-medium">{user.username}</div>
+              <div className="text-xs capitalize text-ink/45">{user.role}</div>
+            </div>
+            <button onClick={signOut} className="btn btn-quiet btn-sm">
+              Sign out
+            </button>
+          </div>
+          <p className="mt-4 text-xs leading-5 text-ink/35">
+            Runs entirely on this machine. No document or query leaves it.
+          </p>
+        </div>
+      </aside>
+
+      <main className="min-w-0 flex-1">
+        <div className="mx-auto max-w-[68rem] px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
+          <div className="mb-6 lg:hidden">{status}</div>
+          <div key={activeTab} className="page-enter">
+            {activeTab === "search" && <SearchScreen />}
+            {activeTab === "ask" && <AskScreen />}
+            {activeTab === "upload" && <UploadScreen />}
+            {activeTab === "documents" && <DocumentsScreen />}
+            {activeTab === "organize" && <OrganizeScreen />}
+            {activeTab === "rti" && <RTIScreen />}
+            {activeTab === "insights" && <InsightsScreen />}
+            {activeTab === "system" && <SystemScreen user={user} />}
+          </div>
         </div>
       </main>
-
-      <footer className="mx-auto max-w-6xl px-6 pb-8 text-xs text-ink/40">
-        Local-first · nothing leaves this machine · KMRL Mini Project 2026
-      </footer>
     </div>
   );
 }

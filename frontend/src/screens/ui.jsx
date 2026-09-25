@@ -1,70 +1,59 @@
 // Tiny shared UI atoms, kept together to avoid a components/ sprawl.
 
-// Every screen opens the same way: a signage-style title, short context, and
-// optional actions. The wrapper doubles as a subtle "control room" card so
-// pages feel consistent even when their internals differ.
-export function PageHeader({
-  title,
-  children,
-  actions,
-  eyebrow = "KMRL archive",
-}) {
+// Every screen opens the same way: a Newsreader title set straight on the
+// page ground (no card), a line of context, and optional actions.
+export function PageHeader({ title, children, actions }) {
   return (
-    <div className="surface-panel mb-6 rounded-[2rem] px-6 py-6 sm:px-7">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-        <div className="max-w-3xl">
-          <div className="mb-3 inline-flex rounded-full bg-brand/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-brand">
-            {eyebrow}
-          </div>
-          <h2 className="font-display text-[28px] font-bold leading-tight sm:text-[32px]">
-            {title}
-          </h2>
-          {children && (
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-ink/62">
-              {children}
-            </p>
-          )}
-        </div>
-        {actions && (
-          <div className="flex flex-wrap items-center gap-2 xl:justify-end">
-            {actions}
-          </div>
+    <header className="mb-8 flex flex-col gap-5 border-b border-line pb-7 md:flex-row md:items-end md:justify-between">
+      <div className="max-w-2xl">
+        <h2 className="display text-[40px] text-ink sm:text-[46px]">{title}</h2>
+        {children && (
+          <p className="mt-3 text-[15px] leading-relaxed text-ink/60">
+            {children}
+          </p>
         )}
       </div>
-    </div>
+      {actions && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {actions}
+        </div>
+      )}
+    </header>
   );
 }
 
+// A panel. `flush` drops the padding for list/table bodies that run
+// edge-to-edge with their own row dividers.
 export function SectionCard({
   title,
   children,
   actions,
-  eyebrow,
   description,
+  flush = false,
   className = "",
 }) {
+  const hasHead = title || actions || description;
   return (
-    <section className={`surface-panel rounded-[1.75rem] p-5 sm:p-6 ${className}`}>
-      {(title || actions || eyebrow || description) && (
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <section className={`panel ${flush ? "overflow-hidden" : "p-5 sm:p-6"} ${className}`}>
+      {hasHead && (
+        <div
+          className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${
+            flush ? "border-b border-line px-5 py-4 sm:px-6" : "mb-5"
+          }`}
+        >
           <div className="min-w-0">
-            {eyebrow && (
-              <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-ink/42">
-                {eyebrow}
-              </div>
-            )}
             {title && (
-              <h3 className="font-display text-xl font-bold leading-tight">
-                {title}
-              </h3>
+              <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
             )}
             {description && (
-              <p className="mt-1 max-w-2xl text-sm leading-6 text-ink/58">
+              <p className="mt-1 max-w-2xl text-sm leading-6 text-ink/55">
                 {description}
               </p>
             )}
           </div>
-          {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
+          {actions && (
+            <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>
+          )}
         </div>
       )}
       {children}
@@ -72,65 +61,90 @@ export function SectionCard({
   );
 }
 
-export function StatCard({
-  value,
-  label,
-  meta,
-  tone = "teal",
-  className = "",
-}) {
-  const tones = {
-    teal: "border-brand/10 bg-brand/6",
-    amber: "border-accent/25 bg-accent/10",
-    plain: "border-ink/10 bg-white/40 dark:bg-white/3",
-  };
+// A row of figures inside one panel, divided by hairlines — not a grid of
+// identical cards. tone="accent" puts the figure in brass (needs attention).
+export function StatStrip({ items, className = "" }) {
   return (
     <div
-      className={`rounded-[1.5rem] border p-4 shadow-[0_1px_0_rgba(255,255,255,0.35)_inset] ${tones[tone]} ${className}`}
+      className={`panel grid grid-cols-2 divide-line sm:flex sm:divide-x ${className}`}
     >
-      <Mono className="text-2xl font-semibold text-brand">{value}</Mono>
-      <div className="mt-1 text-xs font-medium uppercase tracking-[0.16em] text-ink/45">
-        {label}
-      </div>
-      {meta && <div className="mt-1 text-xs text-ink/45">{meta}</div>}
+      {items.map((it, i) => (
+        <div
+          key={i}
+          className={`min-w-0 flex-1 px-5 py-4 ${
+            i % 2 === 1 ? "border-l border-line sm:border-l-0" : ""
+          } ${i >= 2 ? "border-t border-line sm:border-t-0" : ""}`}
+        >
+          <div
+            className={`text-[26px] font-medium leading-none tracking-tight tabular-nums ${
+              it.tone === "accent" ? "text-accent" : "text-ink"
+            }`}
+          >
+            {it.value}
+          </div>
+          <div className="mt-2 text-[13px] text-ink/55">{it.label}</div>
+          {it.meta && <div className="mt-0.5 text-xs text-ink/38">{it.meta}</div>}
+        </div>
+      ))}
     </div>
   );
 }
 
+// teal = department (jade), amber = doc type / attention (brass), plain = meta.
 export function Badge({ children, tone = "teal" }) {
   const tones = {
-    teal: "border-brand/12 bg-brand/10 text-brand",
-    amber: "border-accent/25 bg-accent/14 text-amber-800 dark:text-amber-300",
-    plain: "border-ink/10 bg-ink/5 text-ink/62",
+    teal: "bg-brand/10 text-brand",
+    amber: "bg-accent/10 text-accent",
+    plain: "bg-ink/6 text-ink/65",
   };
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold ${tones[tone]}`}
+      className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium ${tones[tone]}`}
     >
       {children}
     </span>
   );
 }
 
-// Registry data — ref numbers, dates, scores — reads in mono.
+// A 0–1 score as a number over a short bar.
+export function Meter({ value, tone = "brand" }) {
+  const pct = Math.round((value || 0) * 100);
+  return (
+    <div className="w-16 text-right">
+      <div className="text-lg font-medium tabular-nums text-ink">{pct}%</div>
+      <div className="mt-1.5 h-[3px] rounded-full bg-ink/8">
+        <div
+          className={`h-full rounded-full ${tone === "accent" ? "bg-accent" : "bg-brand"}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// Literal strings — paths, reference numbers, model names — read in mono.
 export function Mono({ children, className = "" }) {
   return (
-    <span className={`font-mono tabular-nums ${className}`}>{children}</span>
+    <span className={`font-mono text-[0.92em] ${className}`}>{children}</span>
   );
 }
 
 export function ErrorBox({ message }) {
   return (
-    <div className="surface-panel mb-4 rounded-[1.5rem] border border-red-200/80 bg-red-50/90 px-4 py-3 text-sm text-red-700 dark:border-red-900">
-      {message}
+    <div
+      role="alert"
+      className="mb-5 flex gap-3 rounded-xl border border-danger/25 bg-danger/8 px-4 py-3 text-sm text-danger"
+    >
+      <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-danger" />
+      <span>{message}</span>
     </div>
   );
 }
 
 export function Spinner({ label }) {
   return (
-    <div className="surface-panel flex items-center gap-3 rounded-[1.5rem] px-4 py-4 text-sm text-ink/58">
-      <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+    <div className="my-5 flex items-center gap-3 text-sm text-ink/55">
+      <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand/25 border-t-brand" />
       {label}
     </div>
   );

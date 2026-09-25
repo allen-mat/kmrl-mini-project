@@ -1,51 +1,37 @@
 /* Fonts are bundled from node_modules — the app stays fully offline. */
-@import "@fontsource-variable/archivo";
+@import "@fontsource-variable/newsreader/opsz.css";
 @import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 
 @import "tailwindcss";
 
-/* dark: variants follow the .dark class (toggled by the header button),
-   not the OS media query */
-@custom-variant dark (&:where(.dark, .dark *));
-
-/* KMRL design tokens — "metro registry": Kochi Metro's teal + marigold on
-   cool paper. Signage grotesque for headings (Archivo), civic sans for body
-   (IBM Plex Sans), and Plex Mono wherever the registry speaks: reference
-   numbers, dates, scores, audit timestamps.
-   Available as Tailwind utilities: bg-brand, text-accent, font-display… */
+/* Docket design tokens — "the archive after hours". Dark only.
+   Backwater night green as the ground; Kochi Metro jade marks where you are
+   (active station, departments, citations, focus); lamp brass is reserved
+   for things that want attention (deadlines, review, best match).
+   Newsreader is the voice of documents: page titles and drafted text.
+   Plex Sans runs the interface; Plex Mono only for literal strings
+   (paths, reference numbers, model names). */
 @theme {
-  --color-brand: #0d6e63; /* Kochi Metro teal */
-  --color-brand-dark: #084a42;
-  --color-accent: #d98e2b; /* Kerala marigold — deadlines, cautions */
-  --color-ink: #152420;
-  --color-paper: #f3f7f6; /* cool green-tinted paper, not cream */
-  --color-surface: #ffffff; /* cards; remapped in dark mode */
+  --color-paper: #0b1614; /* page ground */
+  --color-surface: #0f1d1a; /* panels */
+  --color-raised: #152723; /* inputs, hovers, bubbles */
+  --color-ink: #e4ede8;
+  --color-brand: #6fcab6; /* jade */
+  --color-brand-dark: #3f9c89;
+  --color-accent: #d8b26a; /* lamp brass */
+  --color-danger: #ef8e82;
+  --color-line: rgb(214 236 228 / 0.08);
+  --color-line-strong: rgb(214 236 228 / 0.14);
 
-  --font-display: "Archivo Variable", "IBM Plex Sans Variable", system-ui,
-    sans-serif;
+  --font-display: "Newsreader Variable", Georgia, serif;
   --font-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
-/* Dark theme: same token names, different values — every utility that
-   references a token follows automatically. */
-.dark {
-  --color-brand: #2aa695;
-  --color-brand-dark: #0b4740;
-  --color-accent: #e0a84f;
-  --color-ink: #e4ece9;
-  --color-paper: #0e1513;
-  --color-surface: #17201d;
-}
-
-/* Literal red utilities (error rows) don't use tokens; remap by hand. */
-.dark .bg-red-50 {
-  background-color: rgb(69 10 10 / 0.35);
-}
-.dark .text-red-700 {
-  color: #f4a8a8;
+:root {
+  color-scheme: dark;
 }
 
 html,
@@ -57,89 +43,134 @@ body,
 body {
   margin: 0;
   color: var(--color-ink);
-  background:
-    radial-gradient(circle at top left,
-      color-mix(in srgb, var(--color-brand) 16%, transparent),
-      transparent 34%),
-    radial-gradient(circle at top right,
-      color-mix(in srgb, var(--color-accent) 12%, transparent),
-      transparent 28%),
-    linear-gradient(180deg,
-      color-mix(in srgb, var(--color-brand) 4%, var(--color-paper)) 0%,
-      var(--color-paper) 24rem);
-}
-
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  background-image:
-    linear-gradient(to right,
-      color-mix(in srgb, var(--color-brand) 7%, transparent) 1px,
-      transparent 1px),
-    linear-gradient(to bottom,
-      color-mix(in srgb, var(--color-brand) 7%, transparent) 1px,
-      transparent 1px);
-  background-size: 26px 26px;
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.5), transparent 78%);
-  opacity: 0.45;
-  pointer-events: none;
-}
-
-#root {
-  position: relative;
-  isolation: isolate;
+  background: var(--color-paper);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "tnum" 1;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-brand) 22%, white);
+  background: color-mix(in srgb, var(--color-brand) 35%, transparent);
+  color: #fff;
 }
 
-.surface-panel {
-  background: color-mix(in srgb, var(--color-surface) 86%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-ink) 9%, transparent);
-  box-shadow:
-    0 20px 48px rgba(12, 38, 32, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  backdrop-filter: blur(18px);
-}
-
-.hero-panel {
-  background:
-    radial-gradient(circle at top right,
-      rgba(255, 255, 255, 0.2),
-      transparent 34%),
-    linear-gradient(135deg, rgba(8, 74, 66, 0.86), rgba(13, 110, 99, 0.96));
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    0 24px 54px rgba(7, 46, 41, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
-}
-
-.page-enter {
-  animation: page-rise 260ms ease both;
-}
-
-@keyframes page-rise {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Display type: tighten Archivo like platform signage. */
-.font-display {
-  letter-spacing: -0.02em;
-}
-
-/* One visible focus language everywhere, keyboard only. */
 :focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
+}
+
+@layer components {
+  /* Page titles: Newsreader at display optical size, set tight. */
+  .display {
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+    font-weight: 400;
+    letter-spacing: -0.015em;
+    line-height: 1.08;
+  }
+
+  .panel {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 14px;
+  }
+
+  /* Inputs */
+  .field {
+    width: 100%;
+    background: var(--color-raised);
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    padding: 0.7rem 0.9rem;
+    font-size: 14px;
+    color: var(--color-ink);
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .field::placeholder {
+    color: color-mix(in srgb, var(--color-ink) 34%, transparent);
+  }
+  .field:hover {
+    border-color: var(--color-line-strong);
+  }
+  .field:focus {
+    border-color: color-mix(in srgb, var(--color-brand) 60%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 14%, transparent);
+  }
+  select.field {
+    appearance: none;
+    padding-right: 2.2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23e4ede8' stroke-opacity='.5' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.9rem center;
+  }
+
+  /* Buttons: bone for the one primary action, quiet outline otherwise. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    border-radius: 10px;
+    padding: 0.65rem 1.1rem;
+    font-size: 14px;
+    font-weight: 550;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .btn:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--color-ink);
+    color: var(--color-paper);
+  }
+  .btn-primary:not(:disabled):hover {
+    background: #fff;
+  }
+  .btn-quiet {
+    border: 1px solid var(--color-line-strong);
+    color: color-mix(in srgb, var(--color-ink) 82%, transparent);
+  }
+  .btn-quiet:not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--color-ink) 30%, transparent);
+    background: var(--color-raised);
+    color: var(--color-ink);
+  }
+  .btn-sm {
+    padding: 0.4rem 0.75rem;
+    font-size: 13px;
+    border-radius: 8px;
+  }
+
+  .link {
+    color: var(--color-brand);
+    font-weight: 500;
+  }
+  .link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* Section label inside a panel: sentence case, quiet. */
+  .label {
+    font-size: 13px;
+    font-weight: 550;
+    color: color-mix(in srgb, var(--color-ink) 58%, transparent);
+  }
+}
+
+.page-enter {
+  animation: page-in 220ms ease-out both;
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -151,95 +182,112 @@ body::before {
   }
 }
 
-/* ---- signature: the tab bar is a metro route line ---------------------
-   A continuous line runs through every tab; each tab is a station dot.
-   The active station is filled and haloed, like a "you are here" marker. */
-.metro-nav {
+/* ---- signature: the navigation is a metro line --------------------------
+   A vertical track runs through the sidebar; every section is a station.
+   The current station is a filled jade ring — "you are here". On narrow
+   screens the same line runs horizontally across the top. */
+.route {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.route::before {
+  content: "";
+  position: absolute;
+  left: 19px;
+  top: 18px;
+  bottom: 18px;
+  width: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-brand) 22%, transparent);
+}
+.station {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  min-width: max-content;
-}
-.metro-nav::before {
-  content: "";
-  position: absolute;
-  left: 1rem;
-  right: 1rem;
-  top: 50%;
-  height: 2px;
-  transform: translateY(-50%);
-  background: color-mix(in srgb, var(--color-brand) 25%, transparent);
-  pointer-events: none;
-}
-.metro-stop {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.65rem;
-  padding: 0.8rem 1rem;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-brand) 8%, transparent);
-  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
-  backdrop-filter: blur(14px);
+  gap: 14px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 14px;
+  color: color-mix(in srgb, var(--color-ink) 58%, transparent);
   cursor: pointer;
-  font: inherit;
-  transition:
-    border-color 0.18s,
-    background-color 0.18s,
-    transform 0.18s;
+  transition: color 0.15s, background-color 0.15s;
 }
-.metro-stop .dot {
-  width: 12px;
-  height: 12px;
+.station .stop {
+  position: relative;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
   border-radius: 999px;
-  border: 2px solid color-mix(in srgb, var(--color-brand) 45%, transparent);
   background: var(--color-paper);
-  transition: border-color 0.18s, background-color 0.18s, box-shadow 0.18s;
+  border: 2px solid color-mix(in srgb, var(--color-brand) 38%, var(--color-paper));
+  transition: border-color 0.15s, background-color 0.15s, box-shadow 0.2s;
 }
-.metro-stop .stop-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: color-mix(in srgb, var(--color-ink) 58%, transparent);
-  white-space: nowrap;
-  transition: color 0.18s;
-}
-.metro-stop:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--color-brand) 30%, transparent);
-}
-.metro-stop:hover .dot {
-  border-color: var(--color-brand);
-}
-.metro-stop:hover .stop-label {
+.station:hover {
   color: var(--color-ink);
 }
-.metro-stop[aria-current="page"] .dot {
-  background: var(--color-brand);
+.station:hover .stop {
   border-color: var(--color-brand);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-brand) 18%, transparent);
 }
-.metro-stop[aria-current="page"] {
-  background: color-mix(in srgb, var(--color-brand) 8%, var(--color-surface));
-  border-color: color-mix(in srgb, var(--color-brand) 24%, transparent);
+.station[aria-current="page"] {
+  color: var(--color-ink);
+  font-weight: 550;
+  background: color-mix(in srgb, var(--color-brand) 7%, transparent);
 }
-.metro-stop[aria-current="page"] .stop-label {
-  color: var(--color-brand);
-  font-weight: 700;
+.station[aria-current="page"] .stop {
+  border-color: var(--color-brand);
+  background: var(--color-brand);
+  box-shadow:
+    inset 0 0 0 3px var(--color-paper),
+    0 0 0 4px color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+
+@media (max-width: 1023px) {
+  .route {
+    flex-direction: row;
+    gap: 2px;
+    min-width: max-content;
+  }
+  .route::before {
+    left: 20px;
+    right: 20px;
+    top: 50%;
+    bottom: auto;
+    width: auto;
+    height: 2px;
+    transform: translateY(-50%);
+  }
+  .station {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .station .stop {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+/* Drafted documents (RTI replies, notings) read like paper, in Newsreader. */
+.prose-draft {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  font-size: 17px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  color: color-mix(in srgb, var(--color-ink) 88%, transparent);
 }
 
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
-
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-brand) 28%, transparent);
+  background: rgb(214 236 228 / 0.12);
+  border: 3px solid var(--color-paper);
   border-radius: 999px;
 }
-
 ::-webkit-scrollbar-track {
   background: transparent;
 }
