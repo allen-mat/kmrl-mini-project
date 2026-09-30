@@ -1,43 +1,54 @@
-/* Fonts are bundled from node_modules — the app stays fully offline. */
-@import "@fontsource-variable/newsreader/opsz.css";
+/* Fonts are bundled from node_modules, so the app stays fully offline. */
 @import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 
 @import "tailwindcss";
 
-/* Docket design tokens — "the archive after hours". Dark only.
-   Backwater night green as the ground; Kochi Metro jade marks where you are
-   (active station, departments, citations, focus); lamp brass is reserved
-   for things that want attention (deadlines, review, best match).
-   Newsreader is the voice of documents: page titles and drafted text.
-   Plex Sans runs the interface; Plex Mono only for literal strings
-   (paths, reference numbers, model names). */
-@theme {
-  --color-paper: #0b1614; /* page ground */
-  --color-surface: #0f1d1a; /* panels */
-  --color-raised: #152723; /* inputs, hovers, bubbles */
-  --color-ink: #e4ede8;
-  --color-brand: #6fcab6; /* jade */
-  --color-brand-dark: #3f9c89;
-  --color-accent: #d8b26a; /* lamp brass */
-  --color-danger: #ef8e82;
-  --color-line: rgb(214 236 228 / 0.08);
-  --color-line-strong: rgb(214 236 228 / 0.14);
+/* dark: utilities follow the .dark class on <html> (set from the saved
+   choice, or the OS preference on first visit). */
+@custom-variant dark (&:where(.dark, .dark *));
 
-  --font-display: "Newsreader Variable", Georgia, serif;
+/* Docket design tokens. Light by default, calm and readable in an office.
+   Kochi Metro teal is the one accent: the current page, primary buttons,
+   departments and citations. Amber only means "needs attention"
+   (deadlines, low confidence). One radius scale: 8px controls, 12px panels. */
+@theme {
+  --color-paper: #f6f8f8;
+  --color-surface: #fdfefe;
+  --color-raised: #eff3f2;
+  --color-ink: #14201d;
+  --color-brand: #0d6e63;
+  --color-brand-dark: #0a5a51;
+  --color-on-brand: #ffffff;
+  --color-accent: #8a5300;
+  --color-danger: #a3321f;
+  --color-line: rgb(20 36 32 / 0.1);
+  --color-line-strong: rgb(20 36 32 / 0.18);
+
   --font-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
-:root {
+.dark {
+  --color-paper: #0e1513;
+  --color-surface: #141d1a;
+  --color-raised: #1c2723;
+  --color-ink: #e4ece9;
+  --color-brand: #4cb8a6;
+  --color-brand-dark: #6fcab9;
+  --color-on-brand: #0b1311;
+  --color-accent: #e3ae5a;
+  --color-danger: #f09a8e;
+  --color-line: rgb(214 236 228 / 0.09);
+  --color-line-strong: rgb(214 236 228 / 0.16);
   color-scheme: dark;
 }
 
 html,
 body,
 #root {
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 body {
@@ -45,14 +56,21 @@ body {
   color: var(--color-ink);
   background: var(--color-paper);
   font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-feature-settings: "tnum" 1;
+}
+
+h1,
+h2,
+h3,
+p {
+  text-wrap: pretty;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-brand) 35%, transparent);
-  color: #fff;
+  background: color-mix(in srgb, var(--color-brand) 22%, transparent);
 }
 
 :focus-visible {
@@ -61,222 +79,189 @@ body {
 }
 
 @layer components {
-  /* Page titles: Newsreader at display optical size, set tight. */
-  .display {
-    font-family: var(--font-display);
-    font-optical-sizing: auto;
-    font-weight: 400;
-    letter-spacing: -0.015em;
-    line-height: 1.08;
-  }
-
   .panel {
     background: var(--color-surface);
     border: 1px solid var(--color-line);
-    border-radius: 14px;
+    border-radius: 12px;
   }
 
-  /* Inputs */
   .field {
     width: 100%;
-    background: var(--color-raised);
-    border: 1px solid var(--color-line);
-    border-radius: 10px;
-    padding: 0.7rem 0.9rem;
+    height: 40px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line-strong);
+    border-radius: 8px;
+    padding: 0 12px;
     font-size: 14px;
     color: var(--color-ink);
     outline: none;
     transition: border-color 0.15s, box-shadow 0.15s;
   }
-  .field::placeholder {
-    color: color-mix(in srgb, var(--color-ink) 34%, transparent);
+  textarea.field {
+    height: auto;
+    padding: 10px 12px;
+    line-height: 1.6;
   }
-  .field:hover {
-    border-color: var(--color-line-strong);
+  .field::placeholder {
+    color: color-mix(in srgb, var(--color-ink) 45%, transparent);
   }
   .field:focus {
-    border-color: color-mix(in srgb, var(--color-brand) 60%, transparent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 14%, transparent);
+    border-color: var(--color-brand);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent);
   }
   select.field {
     appearance: none;
     padding-right: 2.2rem;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23e4ede8' stroke-opacity='.5' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%2356655f' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 0.9rem center;
+    background-position: right 0.85rem center;
   }
 
-  /* Buttons: bone for the one primary action, quiet outline otherwise. */
+  /* Teal for the one main action on a screen, outlined for everything else. */
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.45rem;
-    border-radius: 10px;
-    padding: 0.65rem 1.1rem;
+    gap: 0.5rem;
+    height: 40px;
+    padding: 0 16px;
+    border-radius: 8px;
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-surface);
+    color: var(--color-ink);
     font-size: 14px;
-    font-weight: 550;
+    font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+    transition: background-color 0.15s, border-color 0.15s, transform 0.1s;
+  }
+  .btn:not(:disabled):hover {
+    background: var(--color-raised);
+  }
+  .btn:not(:disabled):active {
+    transform: translateY(1px);
   }
   .btn:disabled {
-    opacity: 0.38;
+    opacity: 0.45;
     cursor: not-allowed;
   }
+  .btn svg {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+  }
   .btn-primary {
-    background: var(--color-ink);
-    color: var(--color-paper);
+    background: var(--color-brand);
+    border-color: var(--color-brand);
+    color: var(--color-on-brand);
   }
   .btn-primary:not(:disabled):hover {
-    background: #fff;
-  }
-  .btn-quiet {
-    border: 1px solid var(--color-line-strong);
-    color: color-mix(in srgb, var(--color-ink) 82%, transparent);
-  }
-  .btn-quiet:not(:disabled):hover {
-    border-color: color-mix(in srgb, var(--color-ink) 30%, transparent);
-    background: var(--color-raised);
-    color: var(--color-ink);
+    background: var(--color-brand-dark);
   }
   .btn-sm {
-    padding: 0.4rem 0.75rem;
+    height: 32px;
+    padding: 0 12px;
     font-size: 13px;
-    border-radius: 8px;
+  }
+  .btn-icon {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: color-mix(in srgb, var(--color-ink) 60%, transparent);
+  }
+  .btn-icon:not(:disabled):hover {
+    color: var(--color-ink);
   }
 
   .link {
     color: var(--color-brand);
     font-weight: 500;
+    cursor: pointer;
   }
   .link:hover {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
 
-  /* Section label inside a panel: sentence case, quiet. */
+  /* Small heading inside a panel or drawer: sentence case, never caps. */
   .label {
     font-size: 13px;
-    font-weight: 550;
-    color: color-mix(in srgb, var(--color-ink) 58%, transparent);
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+
+  .kbd {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    border: 1px solid var(--color-line-strong);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    padding: 0 6px;
+    color: color-mix(in srgb, var(--color-ink) 60%, transparent);
+  }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-weight: 500;
+    text-align: left;
+    white-space: nowrap;
+    color: color-mix(in srgb, var(--color-ink) 64%, transparent);
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+  }
+  .nav-item svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+  .nav-item:hover {
+    background: var(--color-raised);
+    color: var(--color-ink);
+  }
+  .nav-item[aria-current="page"] {
+    background: color-mix(in srgb, var(--color-brand) 11%, transparent);
+    color: var(--color-brand-dark);
+  }
+  .dark .nav-item[aria-current="page"] {
+    color: var(--color-brand-dark);
+  }
+
+  /* Drafted text (RTI replies, office notings) keeps its line breaks. */
+  .prose-draft {
+    font-size: 15px;
+    line-height: 1.7;
+    white-space: pre-wrap;
   }
 }
 
-.page-enter {
-  animation: page-in 220ms ease-out both;
+@media (prefers-reduced-motion: no-preference) {
+  .page-enter {
+    animation: fade-in 160ms ease-out both;
+  }
+  .drawer-enter {
+    animation: slide-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .scrim-enter {
+    animation: fade-in 160ms ease-out both;
+  }
 }
-@keyframes page-in {
+@keyframes fade-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+@keyframes slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
   }
-}
-
-/* ---- signature: the navigation is a metro line --------------------------
-   A vertical track runs through the sidebar; every section is a station.
-   The current station is a filled jade ring — "you are here". On narrow
-   screens the same line runs horizontally across the top. */
-.route {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-.route::before {
-  content: "";
-  position: absolute;
-  left: 19px;
-  top: 18px;
-  bottom: 18px;
-  width: 2px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--color-brand) 22%, transparent);
-}
-.station {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  text-align: left;
-  font-size: 14px;
-  color: color-mix(in srgb, var(--color-ink) 58%, transparent);
-  cursor: pointer;
-  transition: color 0.15s, background-color 0.15s;
-}
-.station .stop {
-  position: relative;
-  z-index: 1;
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  border-radius: 999px;
-  background: var(--color-paper);
-  border: 2px solid color-mix(in srgb, var(--color-brand) 38%, var(--color-paper));
-  transition: border-color 0.15s, background-color 0.15s, box-shadow 0.2s;
-}
-.station:hover {
-  color: var(--color-ink);
-}
-.station:hover .stop {
-  border-color: var(--color-brand);
-}
-.station[aria-current="page"] {
-  color: var(--color-ink);
-  font-weight: 550;
-  background: color-mix(in srgb, var(--color-brand) 7%, transparent);
-}
-.station[aria-current="page"] .stop {
-  border-color: var(--color-brand);
-  background: var(--color-brand);
-  box-shadow:
-    inset 0 0 0 3px var(--color-paper),
-    0 0 0 4px color-mix(in srgb, var(--color-brand) 16%, transparent);
-}
-
-@media (max-width: 1023px) {
-  .route {
-    flex-direction: row;
-    gap: 2px;
-    min-width: max-content;
-  }
-  .route::before {
-    left: 20px;
-    right: 20px;
-    top: 50%;
-    bottom: auto;
-    width: auto;
-    height: 2px;
-    transform: translateY(-50%);
-  }
-  .station {
-    gap: 8px;
-    padding: 8px 12px;
-  }
-  .station .stop {
-    width: 12px;
-    height: 12px;
-  }
-}
-
-/* Drafted documents (RTI replies, notings) read like paper, in Newsreader. */
-.prose-draft {
-  font-family: var(--font-display);
-  font-optical-sizing: auto;
-  font-size: 17px;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  color: color-mix(in srgb, var(--color-ink) 88%, transparent);
 }
 
 ::-webkit-scrollbar {
@@ -284,8 +269,9 @@ body {
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgb(214 236 228 / 0.12);
-  border: 3px solid var(--color-paper);
+  background: color-mix(in srgb, var(--color-ink) 16%, transparent);
+  border: 3px solid transparent;
+  background-clip: content-box;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-track {

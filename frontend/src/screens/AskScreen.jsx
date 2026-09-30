@@ -1,72 +1,60 @@
 import { useEffect, useRef, useState } from "react";
+import { ChatsCircle, PaperPlaneRight, Plus, Trash } from "@phosphor-icons/react";
 import { api, askStream } from "../api";
 import { Badge, ErrorBox, PageHeader } from "./ui";
 
-// Renders "…text [1] more [2]…" with the [n] citations as jade markers.
+function Cite({ n }) {
+  return (
+    <span className="mx-0.5 inline-grid h-[18px] min-w-[18px] place-items-center rounded-[5px] bg-brand/12 px-1 align-[1px] font-mono text-[11px] font-semibold text-brand-dark">
+      {n}
+    </span>
+  );
+}
+
+// Renders "…text [1] more [2]…" with the [n] citations as small markers.
 function AnswerText({ text }) {
   const parts = text.split(/(\[\d+\])/g);
   return (
-    <div className="whitespace-pre-wrap text-[15px] leading-7 text-ink/85">
+    <div className="max-w-[78ch] whitespace-pre-wrap leading-relaxed">
       {parts.map((p, i) => {
         const m = p.match(/^\[(\d+)\]$/);
-        return m ? (
-          <sup
-            key={i}
-            className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-brand/15 px-1 text-[10px] font-semibold text-brand"
-          >
-            {m[1]}
-          </sup>
-        ) : (
-          <span key={i}>{p}</span>
-        );
+        return m ? <Cite key={i} n={m[1]} /> : <span key={i}>{p}</span>;
       })}
     </div>
   );
 }
 
+// Sources are listed under every answer, always visible: they are the point.
 function Sources({ sources }) {
-  const [open, setOpen] = useState(false);
+  const [openN, setOpenN] = useState(null);
   if (!sources?.length) return null;
   return (
-    <div className="mt-4">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="text-[13px] text-ink/50 hover:text-brand"
-      >
-        {open ? "Hide" : "Show"} {sources.length} source
-        {sources.length > 1 ? "s" : ""}
-      </button>
-      {open && (
-        <ol className="mt-3 divide-y divide-line rounded-xl border border-line">
-          {sources.map((s) => (
-            <li key={s.n} className="flex gap-3 px-4 py-3 text-sm">
-              <span className="mt-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded bg-brand/15 px-1 text-[11px] font-semibold text-brand">
-                {s.n}
-              </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-ink">{s.filename}</span>
-                  {s.department && <Badge>{s.department}</Badge>}
-                  {s.doc_type && <Badge tone="plain">{s.doc_type}</Badge>}
-                </div>
-                <div className="mt-1 text-[13px] leading-5 text-ink/45">
-                  {s.snippet}…
-                </div>
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
+    <ol className="mt-3 max-w-[78ch] divide-y divide-line rounded-lg border border-line">
+      {sources.map((s) => (
+        <li key={s.n}>
+          <button
+            type="button"
+            onClick={() => setOpenN(openN === s.n ? null : s.n)}
+            aria-expanded={openN === s.n}
+            className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-raised/50"
+          >
+            <Cite n={s.n} />
+            <span className="min-w-0 flex-1 truncate font-medium">{s.filename}</span>
+            {s.department && <Badge tone="plain">{s.department}</Badge>}
+          </button>
+          {openN === s.n && s.snippet && (
+            <p className="px-3 pb-2.5 pl-10 text-[13px] text-ink/65">{s.snippet}…</p>
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
 
 const EXAMPLES = [
   "What safety issues were reported around platform doors?",
   "Are there any invoices due, and when?",
-  "Summarize recent maintenance findings",
+  "Summarise recent maintenance findings",
 ];
 
 export default function AskScreen() {
@@ -76,7 +64,7 @@ export default function AskScreen() {
   const [question, setQuestion] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState(null);
-  const bottomRef = useRef(null);
+  const scrollRef = useRef(null);
 
   const refreshConvs = () =>
     api.conversations().then((r) => setConvs(r.conversations)).catch(() => {});
@@ -85,8 +73,10 @@ export default function AskScreen() {
     refreshConvs();
   }, []);
 
+  // Keep the newest message in view inside the chat panel.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
   async function openConversation(id) {
@@ -160,37 +150,42 @@ export default function AskScreen() {
 
   return (
     <div>
-      <PageHeader title="Ask the archive">
-        Ask a question and follow up on it. Answers are drawn only from indexed
-        documents, and each claim cites the record it came from.
+      <PageHeader
+        title="Ask"
+        actions={
+          <button onClick={newChat} className="btn">
+            <Plus />
+            New chat
+          </button>
+        }
+      >
+        Answers come only from your documents, with the sources listed under
+        each reply. Follow-up questions keep the context.
       </PageHeader>
 
       {error && <ErrorBox message={error} />}
 
-      <div className="grid gap-8 lg:grid-cols-[13rem_minmax(0,1fr)]">
-        <aside className="self-start lg:sticky lg:top-12">
-          <button onClick={newChat} className="btn btn-quiet btn-sm w-full">
-            New conversation
-          </button>
-          <div className="label mt-6 mb-2 px-2">History</div>
-          <div className="space-y-0.5 lg:max-h-[30rem] lg:overflow-y-auto">
-            {convs.length === 0 && (
-              <p className="px-2 text-sm text-ink/40">
-                Past conversations appear here.
-              </p>
-            )}
+      <div className="grid items-start gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">
+        <aside className="panel p-2 lg:sticky lg:top-8">
+          <div className="px-2.5 pt-1.5 pb-1 text-xs text-ink/50">History</div>
+          {convs.length === 0 && (
+            <p className="px-2.5 pb-2 text-[13px] text-ink/55">
+              Your past chats will appear here.
+            </p>
+          )}
+          <div className="max-h-[26rem] space-y-0.5 overflow-y-auto">
             {convs.map((c) => (
               <div
                 key={c.id}
                 className={`group flex items-center rounded-lg transition-colors ${
-                  c.id === convId ? "bg-raised" : "hover:bg-raised/60"
+                  c.id === convId ? "bg-brand/10" : "hover:bg-raised"
                 }`}
               >
                 <button
                   onClick={() => openConversation(c.id)}
                   title={c.title}
-                  className={`min-w-0 flex-1 truncate px-2 py-2 text-left text-sm ${
-                    c.id === convId ? "text-ink" : "text-ink/60"
+                  className={`min-w-0 flex-1 truncate px-2.5 py-2 text-left text-[13.5px] ${
+                    c.id === convId ? "font-medium text-brand-dark" : ""
                   }`}
                 >
                   {c.title}
@@ -198,30 +193,33 @@ export default function AskScreen() {
                 <button
                   type="button"
                   onClick={() => removeConversation(c.id)}
-                  aria-label={`Delete conversation ${c.title}`}
-                  className="mr-1 rounded px-1.5 text-ink/30 opacity-0 group-hover:opacity-100 hover:text-danger focus:opacity-100"
+                  aria-label={`Delete chat: ${c.title}`}
+                  title="Delete chat"
+                  className="btn btn-icon mr-0.5 h-7 w-7 opacity-0 group-hover:opacity-100 hover:text-danger focus:opacity-100"
                 >
-                  ×
+                  <Trash size={15} />
                 </button>
               </div>
             ))}
           </div>
         </aside>
 
-        <div className="flex min-h-[32rem] flex-col">
-          <div className="flex-1">
+        <div className="panel flex h-[calc(100dvh-13rem)] min-h-[30rem] flex-col">
+          <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-6 sm:px-7">
             {messages.length === 0 && (
-              <div className="py-6">
-                <p className="display text-[26px] text-ink/85">
-                  What would you like to know?
-                </p>
-                <div className="mt-6 space-y-2">
+              <div className="flex h-full flex-col items-center justify-center text-center">
+                <span className="grid h-11 w-11 place-items-center rounded-xl bg-raised text-ink/55">
+                  <ChatsCircle size={22} />
+                </span>
+                <div className="mt-3 font-medium">What would you like to know?</div>
+                <p className="mt-1 text-sm text-ink/60">Try one of these, or type your own below.</p>
+                <div className="mt-5 flex max-w-xl flex-wrap justify-center gap-2">
                   {EXAMPLES.map((ex) => (
                     <button
                       key={ex}
                       type="button"
                       onClick={() => send(ex)}
-                      className="block w-full rounded-xl border border-line px-4 py-3 text-left text-sm text-ink/65 transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
+                      className="rounded-lg border border-line px-3 py-2 text-[13px] text-ink/75 transition-colors hover:border-line-strong hover:bg-raised hover:text-ink"
                     >
                       {ex}
                     </button>
@@ -230,38 +228,32 @@ export default function AskScreen() {
               </div>
             )}
 
-            <div className="space-y-8">
+            <div className="space-y-6">
               {messages.map((m, i) =>
                 m.role === "user" ? (
                   <div key={i} className="flex justify-end">
-                    <div className="max-w-[80%] rounded-2xl rounded-br-md bg-raised px-4 py-3 text-[15px] leading-6 text-ink">
+                    <div className="max-w-[75%] rounded-xl rounded-br-sm bg-brand/10 px-3.5 py-2.5">
                       {m.content}
                     </div>
                   </div>
                 ) : (
-                  <div key={i} className="flex gap-4">
-                    <span
-                      aria-hidden="true"
-                      className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full border-2 border-brand"
-                    />
-                    <div className="min-w-0 flex-1">
-                      {m.content ? (
-                        <AnswerText text={m.content} />
-                      ) : (
-                        <span className="text-sm text-ink/45">
-                          Reading the relevant records…
-                        </span>
-                      )}
-                      {m.pending && m.content && (
-                        <span className="ml-1 inline-block h-4 w-[3px] animate-pulse bg-brand align-text-bottom" />
-                      )}
-                      <Sources sources={m.sources} />
-                    </div>
+                  <div key={i}>
+                    {m.content ? (
+                      <AnswerText text={m.content} />
+                    ) : (
+                      <div className="flex items-center gap-2 text-sm text-ink/55">
+                        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-brand/25 border-t-brand" />
+                        Reading the relevant documents…
+                      </div>
+                    )}
+                    {m.pending && m.content && (
+                      <span className="ml-0.5 inline-block h-4 w-[3px] animate-pulse bg-brand align-text-bottom" />
+                    )}
+                    <Sources sources={m.sources} />
                   </div>
                 ),
               )}
             </div>
-            <div ref={bottomRef} />
           </div>
 
           <form
@@ -269,37 +261,34 @@ export default function AskScreen() {
               e.preventDefault();
               send();
             }}
-            className="panel sticky bottom-4 mt-8 p-2 focus-within:border-brand/40"
+            className="border-t border-line p-3"
           >
-            <textarea
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              rows={2}
-              aria-label="Question"
-              placeholder={
-                messages.length
-                  ? "Ask a follow-up"
-                  : "What did the last safety audit flag?"
-              }
-              className="block w-full resize-none bg-transparent px-3 py-2 text-[15px] leading-6 text-ink outline-none placeholder:text-ink/32"
-            />
-            <div className="flex items-center justify-between gap-3 px-3 pb-1">
-              <span className="text-xs text-ink/35">
-                ⌘/Ctrl + Enter to send
-              </span>
+            <div className="flex items-end gap-2">
+              <textarea
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
+                rows={1}
+                aria-label="Question"
+                placeholder={messages.length ? "Ask a follow-up question" : "What did the last safety audit flag?"}
+                className="field max-h-40 min-h-10 resize-y"
+              />
               <button
                 type="submit"
                 disabled={streaming || !question.trim()}
-                className="btn btn-primary btn-sm"
+                className="btn btn-primary"
               >
-                {streaming ? "Answering…" : "Ask"}
+                <PaperPlaneRight />
+                {streaming ? "Answering…" : "Send"}
               </button>
+            </div>
+            <div className="mt-1.5 text-xs text-ink/50">
+              Press <kbd className="kbd">Ctrl</kbd> <kbd className="kbd">Enter</kbd> to send
             </div>
           </form>
         </div>

@@ -1,36 +1,31 @@
 import { useEffect, useState } from "react";
+import { CalendarPlus, DownloadSimple, Newspaper } from "@phosphor-icons/react";
 import { api, BASE } from "../api";
-import { ErrorBox, PageHeader, SectionCard, Spinner, StatStrip } from "./ui";
+import { ErrorBox, PageHeader, SectionCard, SkeletonRows, StatStrip, pct } from "./ui";
 
-// Horizontal bar list: one series in jade, sorted by value, each bar
-// direct-labeled with name + count so the chart doubles as its own table.
+// Horizontal bars in one colour, sorted by value, each labelled with its
+// count so the chart doubles as its own table.
 function BarList({ title, data }) {
   const entries = Object.entries(data || {}).sort((a, b) => b[1] - a[1]);
   const max = Math.max(1, ...entries.map(([, v]) => v));
   return (
     <SectionCard title={title}>
-      {entries.length === 0 && (
-        <div className="text-sm text-ink/40">Nothing indexed yet.</div>
-      )}
-      <ul className="space-y-2.5">
+      {entries.length === 0 && <div className="text-sm text-ink/55">Nothing indexed yet.</div>}
+      <ul className="space-y-2">
         {entries.map(([name, count]) => (
           <li
             key={name}
             title={`${name}: ${count} document${count === 1 ? "" : "s"}`}
-            className="group grid grid-cols-[8rem_1fr_2rem] items-center gap-3"
+            className="grid grid-cols-[8rem_1fr_2.5rem] items-center gap-3 text-[13px]"
           >
-            <span className="truncate text-[13px] text-ink/65 group-hover:text-ink">
-              {name}
-            </span>
-            <span className="h-2 rounded-full bg-ink/5">
+            <span className="truncate">{name}</span>
+            <span className="h-2.5">
               <span
-                className="block h-full rounded-full bg-brand/70 transition-colors group-hover:bg-brand"
+                className="block h-full rounded-[3px] bg-brand/85"
                 style={{ width: `${(count / max) * 100}%` }}
               />
             </span>
-            <span className="text-right text-[13px] tabular-nums text-ink/80">
-              {count}
-            </span>
+            <span className="text-right tabular-nums">{count}</span>
           </li>
         ))}
       </ul>
@@ -38,77 +33,78 @@ function BarList({ title, data }) {
   );
 }
 
-// Vertical month columns; count above each, month below.
+// Month columns: count above, month below.
 function Timeline({ data }) {
   const entries = Object.entries(data || {});
   const max = Math.max(1, ...entries.map(([, v]) => v));
   return (
     <SectionCard title="Documents processed per month">
-      {entries.length === 0 && (
-        <div className="text-sm text-ink/40">Nothing indexed yet.</div>
-      )}
-      <div className="flex items-end gap-3 border-b border-line" style={{ height: "10rem" }}>
-        {entries.map(([month, count]) => (
-          <div
-            key={month}
-            title={`${month}: ${count} document${count === 1 ? "" : "s"}`}
-            className="group flex h-full flex-1 flex-col items-center justify-end gap-1.5"
-          >
-            <span className="text-[11px] tabular-nums text-ink/45 group-hover:text-ink">
-              {count}
-            </span>
-            <span
-              className="w-full max-w-9 rounded-t bg-brand/70 group-hover:bg-brand"
-              style={{ height: `${(count / max) * 100}%`, minHeight: 3 }}
-            />
+      {entries.length === 0 ? (
+        <div className="text-sm text-ink/55">Nothing indexed yet.</div>
+      ) : (
+        <>
+          <div className="flex items-end gap-3 border-b border-line" style={{ height: "9rem" }}>
+            {entries.map(([month, count]) => (
+              <div
+                key={month}
+                title={`${month}: ${count} document${count === 1 ? "" : "s"}`}
+                className="flex h-full flex-1 flex-col items-center justify-end gap-1"
+              >
+                <span className="text-[11px] tabular-nums text-ink/60">{count}</span>
+                <span
+                  className="w-full max-w-9 rounded-t-[3px] bg-brand/85"
+                  style={{ height: `${(count / max) * 100}%`, minHeight: 3 }}
+                />
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      <div className="mt-2 flex gap-3">
-        {entries.map(([month]) => (
-          <span key={month} className="flex-1 text-center text-[11px] text-ink/40">
-            {month}
-          </span>
-        ))}
-      </div>
+          <div className="mt-1.5 flex gap-3">
+            {entries.map(([month]) => (
+              <span key={month} className="flex-1 text-center text-[11px] text-ink/55">
+                {month}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
     </SectionCard>
   );
 }
 
-function ActionsFeed() {
+function Deadlines() {
   const [actions, setActions] = useState(null);
   useEffect(() => {
     api.actions().then((r) => setActions(r.actions)).catch(() => setActions([]));
   }, []);
   if (!actions?.length) return null;
   return (
-    <section className="mb-6 rounded-[14px] border border-accent/25 bg-accent/[0.04]">
-      <div className="flex items-baseline justify-between gap-4 border-b border-accent/15 px-5 py-4 sm:px-6">
-        <h3 className="text-[15px] font-semibold text-accent">
-          Deadlines found in documents
-        </h3>
-        <span className="text-[13px] text-ink/45">{actions.length} in total</span>
-      </div>
-      <ul className="divide-y divide-line">
+    <SectionCard
+      className="mt-4"
+      title="Upcoming deadlines"
+      description="Dates and actions found inside documents."
+    >
+      <ul className="space-y-1.5">
         {actions.slice(0, 8).map((a, i) => (
           <li
             key={i}
-            className="grid gap-1 px-5 py-3 text-sm sm:grid-cols-[7rem_1fr_auto] sm:gap-4 sm:px-6"
+            className="grid gap-x-4 gap-y-0.5 rounded-lg bg-accent/10 px-3 py-2.5 text-[13.5px] sm:grid-cols-[7.5rem_minmax(0,1fr)_auto]"
           >
-            <span className="tabular-nums text-accent">{a.date || "No date"}</span>
-            <span className="min-w-0 text-ink/80">{a.what}</span>
-            <span className="truncate text-xs text-ink/40 sm:max-w-[14rem] sm:text-right">
+            <span className="font-medium whitespace-nowrap text-accent tabular-nums">
+              {a.date || "No date"}
+            </span>
+            <span className="min-w-0">{a.what}</span>
+            <span className="truncate text-[13px] text-ink/60 sm:max-w-[16rem] sm:text-right">
               {a.filename}
             </span>
           </li>
         ))}
       </ul>
       {actions.length > 8 && (
-        <div className="border-t border-line px-5 py-3 text-xs text-ink/45 sm:px-6">
-          {actions.length - 8} more in the calendar export
-        </div>
+        <p className="mt-2 text-[13px] text-ink/60">
+          {actions.length - 8} more in the calendar file.
+        </p>
       )}
-    </section>
+    </SectionCard>
   );
 }
 
@@ -120,9 +116,6 @@ export default function InsightsScreen() {
     api.stats().then(setStats).catch((e) => setError(e.message));
   }, []);
 
-  if (error) return <ErrorBox message={error} />;
-  if (!stats) return <Spinner label="Reading archive statistics…" />;
-
   return (
     <div>
       <PageHeader
@@ -132,68 +125,68 @@ export default function InsightsScreen() {
             <a
               href={`${BASE}/documents/actions.ics`}
               download
-              className="btn btn-quiet btn-sm"
-              title="Import extracted deadlines into Outlook or Google Calendar"
+              className="btn"
+              title="Import the deadlines into Outlook or Google Calendar"
             >
-              Deadlines (.ics)
+              <CalendarPlus />
+              Add to calendar
             </a>
             <a
               href={`${BASE}/documents/digest.md`}
               download
-              className="btn btn-quiet btn-sm"
-              title="Markdown digest of the last 7 days, per department"
+              className="btn"
+              title="Summary of the last 7 days, per department"
             >
+              <Newspaper />
               Weekly digest
             </a>
-            {stats.corrected > 0 && (
-              <a
-                href={`${BASE}/documents/corrections/export.jsonl`}
-                download
-                className="btn btn-quiet btn-sm"
-              >
-                Corrections (JSONL)
+            {stats?.corrected > 0 && (
+              <a href={`${BASE}/documents/corrections/export.jsonl`} download className="btn">
+                <DownloadSimple />
+                Corrections
               </a>
             )}
           </>
         }
       >
-        What the archive holds, how sure the classifier was, and where a person
+        What is in the archive, how sure the classifier was, and where someone
         should look first.
       </PageHeader>
 
-      <StatStrip
-        className="mb-6"
-        items={[
-          { value: stats.total, label: "Documents indexed" },
-          {
-            value:
-              stats.avg_confidence != null
-                ? `${(stats.avg_confidence * 100).toFixed(0)}%`
-                : "–",
-            label: "Average confidence",
-          },
-          {
-            value: stats.low_confidence,
-            label: "Low confidence",
-            meta: "Below 70%, worth a look",
-            tone: stats.low_confidence ? "accent" : undefined,
-          },
-          {
-            value: stats.corrected,
-            label: "Labels corrected",
-            meta: "By a person",
-          },
-        ]}
-      />
+      {error && <ErrorBox message={error} />}
+      {!stats && !error && <SkeletonRows rows={4} />}
 
-      <ActionsFeed />
+      {stats && (
+        <>
+          <StatStrip
+            items={[
+              { value: stats.total, label: "Documents" },
+              {
+                value: stats.avg_confidence != null ? pct(stats.avg_confidence) : "-",
+                label: "Average confidence",
+              },
+              {
+                value: stats.low_confidence,
+                label: "Need a human check",
+                meta: "Below 70% confidence",
+                tone: stats.low_confidence ? "accent" : undefined,
+              },
+              { value: stats.corrected, label: "Labels corrected" },
+            ]}
+          />
 
-      <div className="mb-6 grid gap-6 md:grid-cols-2">
-        <BarList title="By department" data={stats.by_department} />
-        <BarList title="By document type" data={stats.by_doc_type} />
-      </div>
+          <Deadlines />
 
-      <Timeline data={stats.by_month} />
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <BarList title="By department" data={stats.by_department} />
+            <BarList title="By document type" data={stats.by_doc_type} />
+          </div>
+
+          <div className="mt-4">
+            <Timeline data={stats.by_month} />
+          </div>
+        </>
+      )}
     </div>
   );
 }
