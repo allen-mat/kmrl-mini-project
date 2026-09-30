@@ -1,19 +1,24 @@
 import { useState } from "react";
+import {
+  ChatsCircle,
+  FileArrowUp,
+  MagnifyingGlass,
+  Tag,
+} from "@phosphor-icons/react";
 import { api, setToken } from "../api";
 
 const DEMO_ROLES = [
   ["viewer", "Search and ask"],
-  ["officer", "Also upload, organize, draft RTI replies, fix labels"],
+  ["officer", "Also upload, organize, RTI replies and label fixes"],
   ["admin", "Also the audit trail"],
 ];
 
-// The route line again, drawn large: each station is one thing the archive
-// does, in the order a record moves through it.
-const STOPS = [
-  ["Ingest", "PDFs, scans, Word, Excel, email and CAD drawings"],
-  ["Classify", "Department and document type, by a local language model"],
-  ["Search", "By meaning, including text recovered from scans"],
-  ["Answer", "Grounded replies that cite the records they came from"],
+// What happens to a document, in order.
+const STEPS = [
+  [FileArrowUp, "Read", "PDFs, scans, Word, Excel, email and CAD drawings"],
+  [Tag, "Sort", "Department and document type, by a local language model"],
+  [MagnifyingGlass, "Search", "By meaning, including text read from scans"],
+  [ChatsCircle, "Answer", "Plain-language replies that cite their sources"],
 ];
 
 export default function LoginScreen({ onLogin }) {
@@ -31,59 +36,70 @@ export default function LoginScreen({ onLogin }) {
       setToken(res.token);
       onLogin({ username: res.username, role: res.role });
     } catch (err) {
-      setError(err.message);
+      setError(
+        /wrong|invalid|incorrect/i.test(err.message)
+          ? "That username and password don't match. Check them and try again."
+          : err.message,
+      );
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-paper font-sans text-ink lg:grid lg:grid-cols-[1.15fr_1fr]">
-      <section className="flex flex-col justify-between border-b border-line px-6 py-10 sm:px-12 lg:border-b-0 lg:border-r lg:px-16 lg:py-14">
-        <div className="text-sm text-ink/50">Kochi Metro Rail Limited</div>
+    <div className="min-h-dvh bg-paper text-ink lg:grid lg:grid-cols-[1.1fr_1fr]">
+      <section className="flex flex-col justify-between gap-10 border-b border-line bg-surface px-6 py-10 sm:px-12 lg:border-r lg:border-b-0 lg:px-16 lg:py-14">
+        <div className="flex items-center gap-2.5">
+          <svg width="30" height="30" viewBox="0 0 36 36" aria-hidden="true" className="text-brand">
+            <circle cx="18" cy="18" r="16" fill="none" stroke="currentColor" strokeWidth="3" />
+            <rect x="4" y="15.5" width="28" height="5" rx="1" fill="currentColor" />
+            <circle cx="18" cy="18" r="4.5" className="fill-surface" stroke="currentColor" strokeWidth="2" />
+          </svg>
+          <div>
+            <div className="text-[15px] leading-tight font-semibold">Docket</div>
+            <div className="text-xs text-ink/60">Kochi Metro Rail Limited</div>
+          </div>
+        </div>
 
-        <div className="my-12 lg:my-0">
-          <h1 className="display text-[64px] text-ink sm:text-[88px]">Docket</h1>
-          <p className="mt-5 max-w-md text-lg leading-relaxed text-ink/62">
-            The document archive, searchable by meaning and answerable in plain
-            language. Everything runs on this machine.
+        <div>
+          <h1 className="max-w-md text-4xl font-semibold tracking-tight sm:text-[44px] sm:leading-[1.1]">
+            Find any document by what it says.
+          </h1>
+          <p className="mt-4 max-w-md text-lg text-ink/65">
+            Search the archive in plain words and get answers with sources.
+            Everything runs on this machine.
           </p>
 
-          <ol className="relative mt-12 max-w-md space-y-6">
-            <span
-              aria-hidden="true"
-              className="absolute top-2 bottom-2 left-[7px] w-[2px] rounded bg-brand/25"
-            />
-            {STOPS.map(([name, what]) => (
-              <li key={name} className="relative flex gap-5">
-                <span
-                  aria-hidden="true"
-                  className="relative z-10 mt-1 h-4 w-4 shrink-0 rounded-full border-2 border-brand bg-paper"
-                />
+          <ol className="mt-10 grid max-w-lg gap-5 sm:grid-cols-2">
+            {STEPS.map(([Icon, name, what]) => (
+              <li key={name} className="flex gap-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
+                  <Icon size={19} />
+                </span>
                 <div>
-                  <div className="font-medium text-ink">{name}</div>
-                  <div className="mt-0.5 text-sm text-ink/50">{what}</div>
+                  <div className="font-medium">{name}</div>
+                  <div className="text-[13px] text-ink/60">{what}</div>
                 </div>
               </li>
             ))}
           </ol>
         </div>
 
-        <div className="text-xs text-ink/35">
+        <div className="text-xs text-ink/50">
           RSET CSBS mini project, in association with KMRL
         </div>
       </section>
 
       <section className="flex items-center px-6 py-12 sm:px-12 lg:px-16">
         <div className="w-full max-w-sm">
-          <h2 className="display text-[34px]">Sign in</h2>
-          <p className="mt-2 text-sm text-ink/55">
-            Use your archive account, or one of the demo accounts below.
+          <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
+          <p className="mt-1 text-ink/65">
+            Use your archive account, or a demo account below.
           </p>
 
-          <form onSubmit={submit} className="mt-8 space-y-4">
+          <form onSubmit={submit} className="mt-6 space-y-4">
             <label className="block">
-              <span className="label mb-1.5 block">Username</span>
+              <span className="mb-1.5 block text-[13px] font-medium">Username</span>
               <input
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -93,7 +109,7 @@ export default function LoginScreen({ onLogin }) {
               />
             </label>
             <label className="block">
-              <span className="label mb-1.5 block">Password</span>
+              <span className="mb-1.5 block text-[13px] font-medium">Password</span>
               <input
                 type="password"
                 value={password}
@@ -103,22 +119,22 @@ export default function LoginScreen({ onLogin }) {
               />
             </label>
             {error && (
-              <div role="alert" className="text-sm text-danger">
+              <div role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
                 {error}
               </div>
             )}
             <button
               type="submit"
               disabled={busy || !username || !password}
-              className="btn btn-primary w-full py-3"
+              className="btn btn-primary w-full"
             >
               {busy ? "Signing in…" : "Sign in"}
             </button>
           </form>
 
-          <div className="mt-10">
-            <div className="label mb-2">Demo accounts</div>
-            <div className="divide-y divide-line rounded-xl border border-line">
+          <div className="mt-8">
+            <div className="mb-2 text-[13px] font-medium">Demo accounts</div>
+            <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
               {DEMO_ROLES.map(([role, what]) => (
                 <button
                   key={role}
@@ -127,18 +143,14 @@ export default function LoginScreen({ onLogin }) {
                     setUsername(role);
                     setPassword(`${role}@2026`);
                   }}
-                  className="flex w-full items-baseline justify-between gap-4 px-4 py-3 text-left transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-raised"
+                  className="flex w-full items-baseline justify-between gap-4 px-4 py-2.5 text-left transition-colors hover:bg-raised"
                 >
-                  <span className="font-mono text-[13px] text-brand">
-                    {role}
-                  </span>
-                  <span className="text-right text-xs text-ink/45">{what}</span>
+                  <span className="font-mono text-[13px] font-medium text-brand-dark">{role}</span>
+                  <span className="text-right text-xs text-ink/60">{what}</span>
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-xs text-ink/35">
-              Choosing one fills in its credentials.
-            </p>
+            <p className="mt-2 text-xs text-ink/55">Choosing one fills in its details.</p>
           </div>
         </div>
       </section>

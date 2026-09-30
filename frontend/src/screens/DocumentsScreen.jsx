@@ -1,20 +1,49 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Copy,
+  DownloadSimple,
+  File,
+  FileDoc,
+  FilePdf,
+  FileXls,
+  Files,
+  FunnelSimple,
+  Image,
+  Ruler,
+} from "@phosphor-icons/react";
 import { api, BASE } from "../api";
 import DocumentDetail from "./DocumentDetail";
-import { Badge, ErrorBox, PageHeader, Spinner, StatStrip } from "./ui";
+import { Badge, EmptyState, ErrorBox, PageHeader, SkeletonRows, pct } from "./ui";
+
+export function FileIcon({ name, kind, size = 20 }) {
+  const ext = (name || "").split(".").pop().toLowerCase();
+  const Icon =
+    kind === "cad" || ["dxf", "dwg"].includes(ext) ? Ruler
+    : ext === "pdf" ? FilePdf
+    : ["doc", "docx"].includes(ext) ? FileDoc
+    : ["xls", "xlsx", "csv"].includes(ext) ? FileXls
+    : ["png", "jpg", "jpeg", "tif", "tiff"].includes(ext) ? Image
+    : File;
+  return <Icon size={size} className="shrink-0 text-ink/50" />;
+}
 
 export default function DocumentsScreen() {
   const [data, setData] = useState(null);
   const [stats, setStats] = useState(null);
   const [dept, setDept] = useState("");
   const [dtype, setDtype] = useState("");
+  const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState(null); // full record
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   const [dupes, setDupes] = useState(null);
+  const [showDupes, setShowDupes] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
   const [reviewQueue, setReviewQueue] = useState(null);
+
+  const refreshQueue = () =>
+    api.reviewQueue().then((r) => setReviewQueue(r.queue)).catch(() => {});
 
   useEffect(() => {
     api.stats().then(setStats).catch(() => {});
@@ -22,10 +51,7 @@ export default function DocumentsScreen() {
       .duplicates()
       .then((r) => setDupes(r.pairs))
       .catch(() => {});
-    api
-      .reviewQueue()
-      .then((r) => setReviewQueue(r.queue))
-      .catch(() => {});
+    refreshQueue();
   }, []);
 
   useEffect(() => {
@@ -45,19 +71,14 @@ export default function DocumentsScreen() {
     }
   }
 
-  const docsToShow = reviewMode ? (reviewQueue || []) : (data?.documents || []);
+  const docs = useMemo(() => {
+    const base = reviewMode ? reviewQueue || [] : data?.documents || [];
+    const q = filter.trim().toLowerCase();
+    return q ? base.filter((d) => d.filename.toLowerCase().includes(q)) : base;
+  }, [reviewMode, reviewQueue, data, filter]);
 
-  if (selected) {
-    return (
-      <DocumentDetail
-        doc={selected}
-        onBack={() => {
-          setSelected(null);
-          api.reviewQueue().then((r) => setReviewQueue(r.queue)).catch(() => {});
-        }}
-      />
-    );
-  }
+  const total = data?.documents?.length ?? 0;
+  const filtersOn = dept || dtype || filter;
 
   return (
     <div>
@@ -65,183 +86,231 @@ export default function DocumentsScreen() {
         title="Documents"
         actions={
           stats?.total > 0 && (
-            <a
-              href={`${BASE}/documents/export.csv`}
-              download
-              className="btn btn-quiet btn-sm"
-            >
-              Export inventory (CSV)
+            <a href={`${BASE}/documents/export.csv`} download className="btn">
+              <DownloadSimple />
+              Export CSV
             </a>
           )
         }
       >
-        Every record the pipeline has processed, with its department, type
-        and summary. Open one to see what was extracted from it.
+        Everything that has been processed, with its department, type and
+        summary. Open a document to see what was found in it.
       </PageHeader>
 
-      {stats && stats.total > 0 && (
-        <StatStrip
-          className="mb-6"
-          items={[
-            { value: stats.total, label: "Documents indexed" },
-            {
-              value: Object.keys(stats.by_department).length,
-              label: "Departments",
-            },
-            {
-              value: Object.keys(stats.by_doc_type).length,
-              label: "Document types",
-            },
-            {
-              value: reviewQueue?.length ?? 0,
-              label: "Need review",
-              tone: reviewQueue?.length ? "accent" : undefined,
-            },
-          ]}
-        />
-      )}
-
       {dupes?.length > 0 && (
-        <div className="mb-6 rounded-xl border border-accent/25 bg-accent/5 px-5 py-4">
-          <div className="text-sm font-medium text-accent">
-            {dupes.length} possible duplicate{dupes.length > 1 ? "s" : ""}
+        <div className="mb-4 rounded-xl bg-accent/10 text-accent">
+          <div className="flex items-center gap-2.5 px-4 py-2.5 text-[13.5px]">
+            <Copy size={18} className="shrink-0" />
+            <span className="flex-1">
+              {dupes.length} pair{dupes.length > 1 ? "s" : ""} of documents look
+              like near-duplicates, such as re-scans or revisions.
+            </span>
+            <button onClick={() => setShowDupes((v) => !v)} className="font-medium hover:underline">
+              {showDupes ? "Hide" : "Review"}
+            </button>
           </div>
-          <div className="mt-2 space-y-1.5">
-            {dupes.map((p, i) => (
-              <div key={i} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                <span className="text-ink/85">{p.documents[0].filename}</span>
-                <span className="text-ink/35">and</span>
-                <span className="text-ink/85">{p.documents[1].filename}</span>
-                <span className="text-xs text-ink/45">
-                  {(p.score * 100).toFixed(0)}% similar
-                </span>
-              </div>
-            ))}
-          </div>
-          <p className="mt-2 text-xs text-ink/45">
-            Exact copies are merged automatically. These are near-duplicates,
-            such as re-scans or revisions, worth a human look.
-          </p>
+          {showDupes && (
+            <ul className="space-y-1.5 border-t border-accent/15 px-4 py-3 text-[13px] text-ink">
+              {dupes.map((p, i) => (
+                <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-medium">{p.documents[0].filename}</span>
+                  <span className="text-ink/50">and</span>
+                  <span className="font-medium">{p.documents[1].filename}</span>
+                  <span className="text-ink/55">{pct(p.score)} similar</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div
-          role="tablist"
-          aria-label="View"
-          className="inline-flex rounded-lg border border-line p-0.5"
-        >
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="View" className="inline-flex gap-0.5 rounded-lg bg-raised p-[3px]">
           {[
-            [false, "All documents"],
-            [true, `Needs review${reviewQueue != null ? ` (${reviewQueue.length})` : ""}`],
-          ].map(([mode, text]) => (
+            [false, "All", total],
+            [true, "Needs review", reviewQueue?.length],
+          ].map(([mode, text, n]) => (
             <button
               key={String(mode)}
               role="tab"
               aria-selected={reviewMode === mode}
               onClick={() => setReviewMode(mode)}
-              className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+              className={`rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors ${
                 reviewMode === mode
-                  ? "bg-raised text-ink"
-                  : "text-ink/50 hover:text-ink"
+                  ? "bg-surface text-ink shadow-[0_1px_2px_rgba(20,36,32,0.08)]"
+                  : "text-ink/60 hover:text-ink"
               }`}
             >
               {text}
+              {n != null && <span className="ml-1.5 tabular-nums text-ink/50">{n}</span>}
             </button>
           ))}
         </div>
-        <div className="flex flex-1 gap-2 sm:justify-end">
-          <select
-            value={dept}
-            onChange={(e) => setDept(e.target.value)}
-            aria-label="Department"
-            className="field py-2 sm:w-48"
+        <select
+          value={dept}
+          onChange={(e) => setDept(e.target.value)}
+          aria-label="Department"
+          className="field w-auto min-w-44"
+        >
+          <option value="">All departments</option>
+          {data?.departments?.map((d) => (
+            <option key={d}>{d}</option>
+          ))}
+        </select>
+        <select
+          value={dtype}
+          onChange={(e) => setDtype(e.target.value)}
+          aria-label="Document type"
+          className="field w-auto min-w-36"
+        >
+          <option value="">All types</option>
+          {data?.doc_types?.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+        <label className="relative min-w-52 flex-1">
+          <FunnelSimple size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink/45" />
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter by file name"
+            aria-label="Filter by file name"
+            className="field pl-9"
+          />
+        </label>
+        {filtersOn && (
+          <button
+            onClick={() => {
+              setDept("");
+              setDtype("");
+              setFilter("");
+            }}
+            className="btn"
           >
-            <option value="">All departments</option>
-            {data?.departments?.map((d) => (
-              <option key={d}>{d}</option>
-            ))}
-          </select>
-          <select
-            value={dtype}
-            onChange={(e) => setDtype(e.target.value)}
-            aria-label="Document type"
-            className="field py-2 sm:w-44"
-          >
-            <option value="">All types</option>
-            {data?.doc_types?.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-          {(dept || dtype) && (
-            <button
-              onClick={() => {
-                setDept("");
-                setDtype("");
-              }}
-              className="btn btn-quiet btn-sm"
-            >
-              Clear
-            </button>
-          )}
-        </div>
+            Clear
+          </button>
+        )}
       </div>
 
       {error && <ErrorBox message={error} />}
-      {loading && <Spinner label="Loading documents…" />}
+      {loading && <SkeletonRows rows={6} />}
 
       {data && !loading && (
         <div className="panel overflow-hidden">
-          {docsToShow.length === 0 && (
-            <div className="px-6 py-12 text-center text-sm text-ink/50">
-              {reviewMode
-                ? "Nothing needs review. Every label is either confident or already checked by a person."
-                : "No documents yet. Upload some, or organize a folder to bring its files in."}
+          {docs.length === 0 ? (
+            reviewMode ? (
+              <EmptyState icon={Files} title="Nothing needs review">
+                Every label is either confident or already checked by a person.
+              </EmptyState>
+            ) : filtersOn ? (
+              <EmptyState icon={FunnelSimple} title="No documents match these filters">
+                Try another department or type, or clear the filters.
+              </EmptyState>
+            ) : (
+              <EmptyState icon={Files} title="No documents yet">
+                Upload files, or organize a folder to bring its files in.
+              </EmptyState>
+            )
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] table-fixed border-collapse text-left">
+                <colgroup>
+                  <col />
+                  <col className="w-[9.5rem]" />
+                  <col className="w-[9rem]" />
+                  <col className="w-[7.5rem]" />
+                  <col className="w-[7rem]" />
+                </colgroup>
+                <thead>
+                  <tr className="border-b border-line text-[12.5px] text-ink/60">
+                    <th className="px-4 py-2.5 font-medium">Name</th>
+                    <th className="px-4 py-2.5 font-medium">Department</th>
+                    <th className="px-4 py-2.5 font-medium">Type</th>
+                    <th className="px-4 py-2.5 font-medium">Date</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Confidence</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {docs.map((doc) => (
+                    <tr
+                      key={doc.doc_id}
+                      onClick={() => open(doc.doc_id)}
+                      className="cursor-pointer transition-colors hover:bg-raised/60"
+                    >
+                      <td className="px-4 py-3">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            open(doc.doc_id);
+                          }}
+                          className="flex w-full min-w-0 items-center gap-2.5 text-left"
+                        >
+                          <FileIcon name={doc.filename} kind={doc.kind} />
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium">{doc.filename}</span>
+                            {(doc.summary || doc.subject) && (
+                              <span className="block truncate text-[13px] text-ink/55">
+                                {doc.summary || doc.subject}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      </td>
+                      {doc.kind === "cad" ? (
+                        <td colSpan={2} className="px-4 py-3">
+                          <Badge tone="plain">CAD drawing</Badge>
+                        </td>
+                      ) : (
+                        <>
+                          <td className="truncate px-4 py-3">{doc.department}</td>
+                          <td className="truncate px-4 py-3">
+                            {doc.doc_type}
+                            {doc.language && doc.language !== "en" && (
+                              <span className="ml-1.5 text-xs text-ink/50">{doc.language}</span>
+                            )}
+                          </td>
+                        </>
+                      )}
+                      <td className="px-4 py-3 text-[13px] whitespace-nowrap text-ink/60 tabular-nums">
+                        {doc.date || "-"}
+                      </td>
+                      <td className="px-4 py-3 text-right text-[13px] tabular-nums">
+                        {doc.kind === "cad" || doc.confidence == null ? (
+                          <span className="text-ink/40">-</span>
+                        ) : (
+                          <span className={doc.confidence < 0.7 ? "font-medium text-accent" : undefined}>
+                            {pct(doc.confidence)}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
-          <ul className="divide-y divide-line">
-            {docsToShow.map((doc) => (
-              <li key={doc.doc_id}>
-                <button
-                  onClick={() => open(doc.doc_id)}
-                  className="group flex w-full flex-col gap-3 px-5 py-4 text-left transition-colors hover:bg-raised/60 sm:flex-row sm:items-start sm:gap-6 sm:px-6"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[15px] font-medium text-ink group-hover:text-brand">
-                      {doc.filename}
-                    </div>
-                    <div className="mt-1 line-clamp-2 max-w-3xl text-sm leading-6 text-ink/50">
-                      {doc.summary || doc.subject || "No summary yet."}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:max-w-[20rem] sm:justify-end">
-                    {doc.kind === "cad" ? (
-                      <Badge tone="amber">CAD drawing</Badge>
-                    ) : (
-                      <>
-                        {reviewMode && doc.confidence != null && (
-                          <Badge tone="amber">
-                            {(doc.confidence * 100).toFixed(0)}% confident
-                          </Badge>
-                        )}
-                        {doc.language && doc.language !== "en" && (
-                          <Badge tone="plain">{doc.language}</Badge>
-                        )}
-                        <Badge>{doc.department}</Badge>
-                        <Badge tone="plain">{doc.doc_type}</Badge>
-                      </>
-                    )}
-                    {doc.date && (
-                      <span className="w-full text-xs text-ink/40 sm:text-right">
-                        {doc.date}
-                      </span>
-                    )}
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
         </div>
+      )}
+
+      {selected && (
+        <DocumentDetail
+          key={selected.doc_id}
+          doc={selected}
+          onClose={() => {
+            setSelected(null);
+            refreshQueue();
+          }}
+          onChanged={(updated) =>
+            setData((d) =>
+              d && {
+                ...d,
+                documents: d.documents.map((x) =>
+                  x.doc_id === updated.doc_id ? { ...x, ...updated } : x,
+                ),
+              },
+            )
+          }
+        />
       )}
     </div>
   );

@@ -17,13 +17,21 @@ for the Vite dev server (`localhost:5173`).
 
 ## Styling
 
-Tailwind v4 is wired in via `@tailwindcss/vite` (no PostCSS config needed).
-The deck's brand palette is available as utilities, defined in `src/index.css`:
+Tailwind v4 via `@tailwindcss/vite` (no PostCSS config). Tokens live in
+`src/index.css` and every colour utility reads them, so light and dark mode
+come from one set of names:
 
-- `bg-brand` / `text-brand` — teal `#0e5a54`
-- `bg-brand-dark` — deep teal `#073330`
-- `text-accent` / `bg-accent` — amber `#e09a33`
-- `text-ink`, `bg-paper`
+- `bg-paper` page, `bg-surface` panels, `bg-raised` hovers and wells
+- `text-ink` text (use `/60` style opacity for secondary text)
+- `brand` Kochi Metro teal: the current page, primary buttons, departments, citations
+- `accent` amber: only for things that need attention (deadlines, low confidence)
+- `danger` for failures
+
+Light is the default; the sidebar button switches to dark, and the first
+visit follows the OS setting. One radius scale: 8px controls, 12px panels.
+Icons come from `@phosphor-icons/react`; fonts are IBM Plex Sans and Plex Mono,
+bundled so the app works offline. Shared pieces (page header, panels, badges,
+empty states, the document drawer) are in `src/screens/ui.jsx`.
 
 ## Planned screens
 
