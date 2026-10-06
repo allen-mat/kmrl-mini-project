@@ -1,4 +1,5 @@
 """Central configuration. Override any value via environment variables."""
+import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -8,6 +9,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="KMRL_", env_file=".env")
+
+    # Air-gapped operation. The embedder, reranker, Docling layout models and
+    # MLX weights all come from the Hugging Face cache; without this, every
+    # model load first asks huggingface.co whether a newer revision exists,
+    # and with no network that check retries and then crashes the load —
+    # which is why search, /ask and uploads all failed offline. On a new
+    # machine, run scripts/download_models.py once with internet first.
+    offline: bool = True
 
     # Local LLM (Ollama by default). Swap to an MLX server later if desired.
     llm_base_url: str = "http://localhost:11434"
@@ -96,3 +105,11 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+# Must run before huggingface_hub is first imported: it reads these flags into
+# module constants at import time. Every entrypoint imports this module first.
+if settings.offline:
+    for _var in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE",
+                 "HF_DATASETS_OFFLINE", "HF_HUB_DISABLE_TELEMETRY"):
+        os.environ.setdefault(_var, "1")
+    os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")    # chromadb

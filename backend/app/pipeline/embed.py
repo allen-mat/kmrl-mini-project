@@ -6,20 +6,45 @@ with no API calls. ChromaDB persists to disk under data/chroma_db.
 from functools import lru_cache
 
 from app.config import settings
+from app.pipeline.chunk import chunk_markdown
+
+
+def load_local_model(cls, name: str):
+    """Construct a Hugging Face model strictly from the local cache.
+
+    With KMRL_OFFLINE on (the default) the hub never touches the network; a
+    model that was never downloaded fails here with the fix spelled out,
+    instead of a retry loop against huggingface.co ending in an opaque
+    "client has been closed".
+    """
+    try:
+        return cls(name)
+    except OSError as e:
+        if not settings.offline:
+            raise
+        raise RuntimeError(
+            f"Model '{name}' is not in the local cache. Run "
+            "`python scripts/download_models.py` once on a machine with "
+            "internet, then copy ~/.cache/huggingface to this one."
+        ) from e
 
 
 @lru_cache(maxsize=1)
 def _embedder():
     from sentence_transformers import SentenceTransformer
 
-    return SentenceTransformer(settings.embed_model)
+    return load_local_model(SentenceTransformer, settings.embed_model)
 
 
 @lru_cache(maxsize=1)
 def _collection():
     import chromadb
+    from chromadb.config import Settings as ChromaSettings
 
-    client = chromadb.PersistentClient(path=settings.chroma_dir)
+    # anonymized_telemetry would otherwise try to reach PostHog on startup
+    client = chromadb.PersistentClient(
+        path=settings.chroma_dir,
+        settings=ChromaSettings(anonymized_telemetry=False))
     return client.get_or_create_collection(settings.collection_name)
 
 
@@ -49,65 +74,22 @@ def _bump_version() -> None:
     _INDEX_VERSION = index_version() + 1
 
 
-def _chunk(text: str, size: int = 1200, overlap: int = 150) -> list[str]:
-    """Markdown-aware chunking: split on headings, then pack paragraphs.
+def _chunk(text: str, size: int = 1200, overlap: int = 150,
+           fits=None) -> list[str]:
+    """Structure-aware chunking — see app/pipeline/chunk.py for the rules."""
+    return chunk_markdown(text, size=size, overlap=overlap, fits=fits)
 
-    Retrieval quality beats model size, and chunk boundaries are the first
-    lever: a chunk that respects document structure (a section, a table, a
-    contiguous run of paragraphs) embeds far better than an arbitrary
-    character window sliced mid-sentence.
-    """
-    # 1) split into blocks at headings, keeping each heading attached to the
-    #    content that follows it.
-    blocks: list[str] = []
-    current: list[str] = []
-    for line in text.splitlines():
-        if line.lstrip().startswith("#") and current:
-            blocks.append("\n".join(current).strip())
-            current = [line]
-        else:
-            current.append(line)
-    if current:
-        blocks.append("\n".join(current).strip())
 
-    # split oversized blocks on paragraph boundaries
-    paras: list[str] = []
-    for b in blocks:
-        if len(b) <= size:
-            if b:
-                paras.append(b)
-        else:
-            for p in b.split("\n\n"):
-                p = p.strip()
-                if p:
-                    paras.append(p)
+def _fits_window(header: str):
+    """Predicate: does `header + chunk` fit the embedder's token window?
+    Anything longer is silently truncated by the model — invisible to search."""
+    model = _embedder()
+    limit = model.max_seq_length
 
-    # 2) pack blocks into chunks up to `size`, with a tail-overlap between
-    #    consecutive chunks for context continuity.
-    chunks: list[str] = []
-    buf = ""
-    for p in paras:
-        if buf and len(buf) + len(p) + 2 > size:
-            chunks.append(buf)
-            # a heading starts its chunk clean; prose gets a tail-overlap
-            # from the previous chunk for context continuity.
-            if overlap and not p.lstrip().startswith("#"):
-                buf = buf[-overlap:] + "\n\n" + p
-            else:
-                buf = p
-        else:
-            buf = f"{buf}\n\n{p}" if buf else p
-    if buf.strip():
-        chunks.append(buf)
-
-    # 3) hard-split any pathological chunk (single huge paragraph/table row)
-    final: list[str] = []
-    for c in chunks:
-        while len(c) > size * 2:
-            final.append(c[: size * 2])
-            c = c[size * 2 - overlap:]
-        final.append(c)
-    return [c for c in final if c.strip()]
+    def fits(chunk: str) -> bool:
+        ids = model.tokenizer(f"{header}\n{chunk}", verbose=False)["input_ids"]
+        return len(ids) <= limit
+    return fits
 
 
 def _chunk_header(metadata: dict) -> str:
@@ -131,7 +113,7 @@ def _chunk_header(metadata: dict) -> str:
 def index_document(doc_id: str, text: str, metadata: dict) -> int:
     """Chunk, embed, and upsert a document. Returns number of chunks indexed."""
     header = _chunk_header(metadata)
-    chunks = [f"{header}\n{c}" for c in _chunk(text)]
+    chunks = [f"{header}\n{c}" for c in _chunk(text, fits=_fits_window(header))]
     if not chunks:
         return 0
 

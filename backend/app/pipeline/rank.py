@@ -80,7 +80,8 @@ def _cross_encode(query: str, hits: list[dict]) -> list[dict]:
     global _RERANKER
     if _RERANKER is None:
         from sentence_transformers import CrossEncoder
-        _RERANKER = CrossEncoder(settings.reranker_model)
+        _RERANKER = embed.load_local_model(CrossEncoder,
+                                           settings.reranker_model)
     scores = _RERANKER.predict([(query, h["text"]) for h in hits])
     import math
     for h, s in zip(hits, scores):

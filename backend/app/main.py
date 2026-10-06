@@ -28,8 +28,12 @@ async def _warm_models() -> None:
 
     try:
         await asyncio.to_thread(_load)
-    except Exception:
-        pass          # a cold first search is a slow app, not a broken one
+    except Exception as e:
+        # a cold first search is a slow app, not a broken one — but a model
+        # that cannot load at all (e.g. missing from the offline cache) will
+        # fail every search, so say why now rather than per request
+        import logging
+        logging.getLogger("uvicorn.error").warning("Model warm-up failed: %s", e)
 
 
 @asynccontextmanager

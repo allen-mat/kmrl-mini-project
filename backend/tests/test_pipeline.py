@@ -37,7 +37,40 @@ def test_chunk_splits_on_headings():
 def test_chunk_respects_size_bound():
     text = "\n\n".join(f"Paragraph {i}. " + "x " * 100 for i in range(30))
     chunks = _chunk(text, size=1000, overlap=100)
-    assert all(len(c) <= 2000 for c in chunks)  # hard cap is 2*size
+    assert all(len(c) <= 1000 for c in chunks)
+
+
+def test_chunk_never_starts_mid_word():
+    text = "\n\n".join(f"Sentence {i} about rails. Another one here {i}."
+                       for i in range(80))
+    for c in _chunk(text, size=300, overlap=60)[1:]:
+        assert c[0].isupper(), c[:40]
+
+
+def test_chunk_continuation_carries_section_path():
+    text = "# Contract\n\n## Penalties\n\n" + " ".join(
+        f"Clause {i} applies to the contractor." for i in range(60))
+    chunks = _chunk(text, size=400)
+    assert len(chunks) > 1
+    assert chunks[0].startswith("# Contract")
+    assert all(c.startswith("(Section: Contract > Penalties)\n")
+               for c in chunks[1:])
+
+
+def test_chunk_hash_include_is_not_a_heading():
+    text = "# Lab 1\n\n#include <stdio.h>\nint main() { return 0; }"
+    chunks = _chunk(text)
+    assert len(chunks) == 1 and "#include" in chunks[0]
+
+
+def test_chunk_large_table_repeats_header():
+    rows = "\n".join(f"| TS-{i:03} | Track {i % 4} | OK |" for i in range(80))
+    text = "| Ref | Location | Status |\n|---|---|---|\n" + rows
+    chunks = _chunk(text, size=500)
+    assert len(chunks) > 1
+    assert all("| Ref | Location | Status |" in c for c in chunks)
+    joined = "\n".join(chunks)
+    assert all(f"TS-{i:03}" in joined for i in range(80))
 
 
 def test_chunk_covers_all_content():

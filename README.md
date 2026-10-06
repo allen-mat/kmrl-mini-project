@@ -76,7 +76,8 @@ ollama pull qwen2.5:7b-instruct
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload
+python scripts/download_models.py   # once, online: embedder, reranker, Docling
+uvicorn app.main:app --reload       # runs fully offline from here on
 
 # 3. Try the pipeline on a sample
 #   drop files into data/samples/ then:
