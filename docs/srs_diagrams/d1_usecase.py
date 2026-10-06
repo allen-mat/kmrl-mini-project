@@ -85,16 +85,4 @@ d.add(link(uc_cad, uc_proc, "dep", [EXT, "{file is DWG / DXF}"],
 d.add(link(uc_fix, uc_review, "dep", [EXT, "{confidence < 0.6}"],
            lfill=BLU, lpos=0.5, ldy=-16, lsize=11.5))
 
-# ---- notes ---------------------------------------------------------------
-d.add('<rect x="885" y="752" width="320" height="120" rx="4" fill="#FAFAF6" '
-      'stroke="#9A9A8E" stroke-width="1.2"/>')
-d.add(text(900, 774, "Notes", 13, anchor="start", weight="bold", fill="#55554C"))
-for i, ln in enumerate([
-        "1.  Every use case except Login performs a role",
-        "     check — Viewer < Officer < Admin.",
-        "2.  «include» : the base use case always performs",
-        "     the included one. «extend» : only when the",
-        "     guard condition in braces holds."]):
-    d.add(text(900, 792 + i * 16.5, ln, 11.6, anchor="start", fill="#444"))
-
 d.save("d1_usecase")

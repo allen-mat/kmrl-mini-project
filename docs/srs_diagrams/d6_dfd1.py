@@ -3,7 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from svgkit import *   # noqa
 
-W, H = 1420, 1095
+W, H = 1420, 1040
 d = Doc(W, H, "Fig. 4.6  Data Flow Diagram — Level 1")
 FS = 14.5
 
@@ -93,13 +93,4 @@ d.add(L(548, 470, ["labels + dates", "for the plan"], "end"))
 d.add(poly([(720, 822), (720, 966)], "flow"))
 d.add(L(734, 892, ["renamed + sorted", "copies"], "start"))
 
-# ---- legend -------------------------------------------------------------
-d.add(text(30, 1050, "*  a repeat of the same KMRL Staff external entity, "
-           "shown twice so that flows need not cross the diagram.   "
-           "⌒  a line hop: the two flows cross without joining.",
-           13, anchor="start", fill="#555", italic=True))
-d.add(text(30, 1072, "Plain keyword / semantic search returns process 4.0’s "
-           "ranked results straight to the user; 5.0 is entered only for a "
-           "natural-language question.", 12, anchor="start", fill="#555",
-           italic=True))
 d.save("d6_dfd1")

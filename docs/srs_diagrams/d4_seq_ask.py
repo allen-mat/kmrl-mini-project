@@ -5,7 +5,7 @@ from svgkit import *      # noqa
 from seqkit import *      # noqa
 import seqkit
 
-W, H = 1440, 1170
+W, H = 1440, 1130
 d = Doc(W, H, "Fig. 4.4  Sequence Diagram — Ask the Archive "
               "(Retrieval-Augmented Q & A)")
 
@@ -67,11 +67,5 @@ d.add(selfmsg(RT, 664, ["union → blended score → best 24,",
                         "cross-encoder rerank (bge-reranker-base)"]))
 d.add(selfmsg(ASK, 734, ["build grounded prompt: numbered",
                          "context blocks + chat history"]))
-
-d.add(text(30, 1140, "Note:  every returned sentence carries a numbered "
-           "citation to a chunk; if retrieval returns nothing the service "
-           "answers “not found in the archive” rather than "
-           "generating an ungrounded reply.", 12.5, anchor="start",
-           fill="#444", italic=True))
 
 d.save("d4_seq_ask")

@@ -5,7 +5,7 @@ from svgkit import *      # noqa
 from seqkit import *      # noqa
 import seqkit
 
-W, H = 1440, 1125
+W, H = 1440, 1085
 d = Doc(W, H, "Fig. 4.3  Sequence Diagram — Document Upload and Ingestion")
 
 TOP, HH, HW = 78, 56, 190
@@ -64,10 +64,5 @@ d.add(selfmsg(API, 254, ["require_role('officer');",
 d.add(selfmsg(CNV, 472, "OCR (Tesseract) if the page has no text layer"))
 d.add(selfmsg(ST, 858, ["chunk + embed",
                         "(bge-small → ChromaDB)"], side="left"))
-
-d.add(text(30, 1096, "Note:  the inbox watcher invokes the same "
-           "process_file() for any document dropped into data/inbox/, "
-           "entering the flow at message 3.", 12.5, anchor="start",
-           fill="#444", italic=True))
 
 d.save("d3_seq_upload")
