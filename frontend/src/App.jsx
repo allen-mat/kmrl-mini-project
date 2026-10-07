@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, setToken } from "./api";
+import { ActivityProvider } from "./activity";
+import { useActivity } from "./activityState";
+import ActivityScreen from "./screens/ActivityScreen";
 import SearchScreen from "./screens/SearchScreen";
 import UploadScreen from "./screens/UploadScreen";
 import AskScreen from "./screens/AskScreen";
@@ -52,6 +55,12 @@ const TABS = [
     note: "Operational signals, review queues, and archive analytics.",
   },
   {
+    id: "activity",
+    label: "Activity",
+    minRole: "officer",
+    note: "Live pipeline progress and system logs.",
+  },
+  {
     id: "system",
     label: "System",
     note: "Model, index, adapter, and local deployment status.",
@@ -77,6 +86,39 @@ function Roundel({ size = 36 }) {
   );
 }
 
+// Sidebar line under the model status: what the pipeline is doing now.
+function PipelineStatus({ onOpen }) {
+  const activity = useActivity();
+  if (!activity) return null;
+  const running = activity.jobs.find((j) => j.status === "running");
+  return (
+    <button
+      onClick={onOpen}
+      className="mt-2 flex w-full items-center gap-2 text-left text-[13px] text-ink/55 hover:text-ink"
+    >
+      <span
+        className="live-dot shrink-0"
+        data-off={!activity.connected}
+        data-busy={activity.busy}
+      />
+      <span className="min-w-0 truncate">
+        {!activity.connected
+          ? "Live feed reconnecting…"
+          : running
+            ? `Processing ${running.filename}`
+            : activity.active
+              ? `${activity.active} queued`
+              : "Pipeline idle"}
+      </span>
+      {activity.active > 1 && running && (
+        <span className="ml-auto shrink-0 tabular-nums text-ink/40">
+          +{activity.active - 1}
+        </span>
+      )}
+    </button>
+  );
+}
+
 export default function App() {
   const [tab, setTabState] = useState(initialTab);
   const [health, setHealth] = useState(null);
@@ -88,11 +130,22 @@ export default function App() {
   };
 
   useEffect(() => {
-    api.health().then(setHealth).catch(() => setHealth({ status: "down" }));
+    const check = () =>
+      api.health().then(setHealth).catch(() => setHealth({ status: "down" }));
+    check();
+    // keep the model indicator honest if Ollama stops or starts mid-session
+    const t = setInterval(check, 30000);
     api.me().then(setUser).catch(() => setUser(null));
     const onLogout = () => setUser(null);
+    // back/forward and pasted #links switch sections too
+    const onHash = () => setTabState(initialTab());
     window.addEventListener("kmrl:logout", onLogout);
-    return () => window.removeEventListener("kmrl:logout", onLogout);
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("kmrl:logout", onLogout);
+      window.removeEventListener("hashchange", onHash);
+    };
   }, []);
 
   function signOut() {
@@ -106,6 +159,7 @@ export default function App() {
   if (user === null) return <LoginScreen onLogin={setUser} />;
 
   const visibleTabs = TABS.filter((t) => canSee(t, user));
+  const seesActivity = ROLE_RANK[user.role] >= ROLE_RANK.officer;
   const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : "search";
 
   const status = (
@@ -118,12 +172,15 @@ export default function App() {
       {health === null
         ? "Checking model…"
         : llmOk
-          ? "Local model ready"
-          : "Local model offline"}
+          ? `${health.model || "Local model"} ready`
+          : health?.status === "down"
+            ? "Backend not reachable"
+            : "Local model offline"}
     </div>
   );
 
   return (
+    <ActivityProvider enabled={seesActivity}>
     <div className="min-h-screen bg-paper font-sans text-ink lg:flex">
       <aside className="border-b border-line bg-paper lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-4 lg:px-6 lg:pt-7 lg:pb-8">
@@ -163,6 +220,7 @@ export default function App() {
 
         <div className="hidden border-t border-line px-6 py-5 lg:block">
           {status}
+          <PipelineStatus onOpen={() => setTab("activity")} />
           <div className="mt-4 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="truncate text-sm font-medium">{user.username}</div>
@@ -180,7 +238,10 @@ export default function App() {
 
       <main className="min-w-0 flex-1">
         <div className="mx-auto max-w-[68rem] px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
-          <div className="mb-6 lg:hidden">{status}</div>
+          <div className="mb-6 lg:hidden">
+            {status}
+            <PipelineStatus onOpen={() => setTab("activity")} />
+          </div>
           <div key={activeTab} className="page-enter">
             {activeTab === "search" && <SearchScreen />}
             {activeTab === "ask" && <AskScreen />}
@@ -189,10 +250,12 @@ export default function App() {
             {activeTab === "organize" && <OrganizeScreen />}
             {activeTab === "rti" && <RTIScreen />}
             {activeTab === "insights" && <InsightsScreen />}
+            {activeTab === "activity" && <ActivityScreen />}
             {activeTab === "system" && <SystemScreen user={user} />}
           </div>
         </div>
       </main>
     </div>
+    </ActivityProvider>
   );
 }

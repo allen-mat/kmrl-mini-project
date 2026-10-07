@@ -27,8 +27,9 @@ def _inference_host() -> str:
     return urlparse(url).hostname or "unknown"
 
 
-@router.get("/system")
-def system_info():
+def llm_reachable() -> bool:
+    """Is the configured inference backend up? (Ollama/OpenAI: a 3s probe;
+    MLX: are the weights in the local cache.)"""
     llm_ok = False
     if settings.llm_backend in ("ollama", "openai"):
         import httpx
@@ -51,6 +52,44 @@ def system_info():
         hub = Path.home() / ".cache" / "huggingface" / "hub"
         repo_dir = "models--" + settings.mlx_model.replace("/", "--")
         llm_ok = (hub / repo_dir).exists()
+    return llm_ok
+
+
+def _loaded_models() -> list[dict]:
+    """What Ollama currently holds in memory (name, size, expiry)."""
+    if settings.llm_backend != "ollama":
+        return []
+    import httpx
+
+    try:
+        r = httpx.get(f"{settings.llm_base_url}/api/ps", timeout=2)
+        return [{"name": m.get("name"), "size": m.get("size"),
+                 "expires_at": m.get("expires_at")}
+                for m in r.json().get("models", [])]
+    except Exception:
+        return []
+
+
+def _memory() -> dict | None:
+    """Swap use is the early warning on a 16 GB machine: once it fills, an
+    /ask that normally takes 10s can take 20 minutes."""
+    import subprocess
+
+    try:
+        out = subprocess.run(["sysctl", "-n", "vm.swapusage"],
+                             capture_output=True, text=True, timeout=2).stdout
+        parts = dict(p.split(" = ") for p in out.strip().split("  ")
+                     if " = " in p)
+        total = float(parts["total"].rstrip("M"))
+        used = float(parts["used"].rstrip("M"))
+        return {"swap_total_mb": total, "swap_used_mb": used}
+    except Exception:
+        return None
+
+
+@router.get("/system")
+def system_info():
+    llm_ok = llm_reachable()
 
     try:
         from app.pipeline.embed import _collection
@@ -74,6 +113,9 @@ def system_info():
         "embed_model": settings.embed_model,
         "reranker_model": settings.reranker_model or None,
         "chunks_indexed": chunks_indexed,
+        "loaded_models": _loaded_models(),
+        "memory": _memory(),
+        "ocr_languages": settings.ocr_languages,
         "documents": store.stats(),
         "taxonomy": {
             "departments": settings.departments,

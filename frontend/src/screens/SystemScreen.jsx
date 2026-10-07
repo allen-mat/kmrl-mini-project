@@ -62,6 +62,16 @@ export default function SystemScreen({ user }) {
       {error && <ErrorBox message={error} />}
       {!info && !error && <Spinner label="Reading system configuration…" />}
 
+      {info?.memory &&
+        info.memory.swap_used_mb / Math.max(info.memory.swap_total_mb, 1) > 0.8 && (
+          <div className="mb-6 rounded-xl border border-accent/25 bg-accent/5 px-5 py-4 text-sm leading-6 text-ink/75">
+            <span className="font-medium text-accent">Memory is tight.</span>{" "}
+            Swap is nearly full, so model calls will slow down sharply (an
+            answer that normally takes 10 seconds can take minutes). Close
+            other apps or restart the machine before a demo.
+          </div>
+        )}
+
       {info && (
         <div className="grid gap-6 md:grid-cols-2">
           <SectionCard flush title="Inference">
@@ -92,6 +102,20 @@ export default function SystemScreen({ user }) {
               <Row label="Embeddings">
                 <Mono>{info.embed_model}</Mono>
               </Row>
+              <Row label="Reranker">
+                {info.reranker_model ? <Mono>{info.reranker_model}</Mono> : "Off"}
+              </Row>
+              {info.llm_backend === "ollama" && (
+                <Row label="In memory now">
+                  {info.loaded_models?.length
+                    ? info.loaded_models.map((m) => (
+                        <Mono key={m.name}>
+                          {m.name} ({(m.size / 1e9).toFixed(1)} GB)
+                        </Mono>
+                      ))
+                    : "Nothing loaded (first request will load it)"}
+                </Row>
+              )}
             </dl>
           </SectionCard>
 
@@ -101,6 +125,23 @@ export default function SystemScreen({ user }) {
               <Row label="Passages indexed">{info.chunks_indexed ?? "–"}</Row>
               <Row label="Departments">{info.taxonomy.departments.length}</Row>
               <Row label="Document types">{info.taxonomy.doc_types.length}</Row>
+              <Row label="OCR languages">
+                <Mono>{info.ocr_languages}</Mono>
+              </Row>
+              {info.memory && (
+                <Row label="Swap in use">
+                  <span
+                    className={
+                      info.memory.swap_used_mb / Math.max(info.memory.swap_total_mb, 1) > 0.8
+                        ? "text-accent"
+                        : ""
+                    }
+                  >
+                    {(info.memory.swap_used_mb / 1024).toFixed(1)} of{" "}
+                    {(info.memory.swap_total_mb / 1024).toFixed(1)} GB
+                  </span>
+                </Row>
+              )}
               <Row label="Where it runs">
                 {info.local_only === false ? (
                   <span className="text-accent">Uses a remote model server</span>

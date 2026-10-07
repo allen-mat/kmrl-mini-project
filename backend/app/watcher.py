@@ -26,12 +26,21 @@ def _candidates(inbox: Path) -> list[Path]:
             if f.is_file() and not f.name.startswith(".")]
 
 
+def _process_locked(f: Path, doc_id: str) -> dict:
+    from app.pipeline.process import WORK_LOCK, process_file
+
+    with WORK_LOCK:                 # same queue as uploads and the organizer
+        return process_file(f)
+
+
 async def watch_inbox() -> None:
     """Run forever; started as a background task on app startup."""
-    from app import auth
-    from app.pipeline.process import process_file
+    from app import activity, auth
+    from app.pipeline.process import _doc_id
 
+    log = activity.get_logger("inbox")
     inbox = _inbox()
+    log.info("Watching %s for new files (every %ds)", inbox, POLL_SECONDS)
     sizes: dict[str, int] = {}
     while True:
         try:
@@ -41,15 +50,22 @@ async def watch_inbox() -> None:
                     sizes[f.name] = size
                     continue
                 sizes.pop(f.name, None)
+                doc_id = await asyncio.to_thread(_doc_id, f)
+                activity.start_job(doc_id, f.name, source="inbox",
+                                   size=f.stat().st_size)
+                log.info("Picked up %s from the inbox", f.name,
+                         extra={"doc_id": doc_id})
                 try:
-                    rec = await asyncio.to_thread(process_file, f)
+                    rec = await asyncio.to_thread(_process_locked, f, doc_id)
                     shutil.move(str(f), inbox / "processed" / f.name)
                     auth.audit("inbox", "auto_ingest",
                                f"{f.name} -> {rec.get('doc_id')}")
                 except Exception as e:
                     shutil.move(str(f), inbox / "failed" / f.name)
+                    log.error("%s moved to inbox/failed: %s", f.name, e,
+                              extra={"doc_id": doc_id})
                     auth.audit("inbox", "auto_ingest_failed",
                                f"{f.name}: {e}")
-        except Exception:
-            pass                                   # never kill the loop
+        except Exception as e:
+            log.warning("Inbox scan error: %s", e)  # never kill the loop
         await asyncio.sleep(POLL_SECONDS)

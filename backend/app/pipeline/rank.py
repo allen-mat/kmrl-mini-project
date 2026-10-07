@@ -12,11 +12,17 @@ The cross-encoder (settings.reranker_model, local) reads query+chunk
 together and re-scores the shortlist — the biggest single quality lever.
 Set KMRL_RERANKER_MODEL="" to fall back to the blended score alone.
 """
+import math
 import re
+import threading
+import time
+from collections import OrderedDict
 
-from app import store
+from app import activity, store
 from app.config import settings
 from app.pipeline import embed
+
+log = activity.get_logger("search")
 
 _WORD = re.compile(r"[a-zA-Z0-9]{3,}")
 _STOP = {"the", "and", "for", "with", "about", "what", "which", "were",
@@ -33,9 +39,19 @@ _RERANKER = None
 # otherwise the lexical half of retrieval serves the old document forever.
 _BM25: dict = {"key": None, "index": None, "ids": []}
 
-# Cross-encoding is ~linear in pool size on CPU; rerank only this many of
-# the best blended candidates so /ask stays interactive.
-_RERANK_POOL = 24
+# Cross-encoding is linear in pool size (~60 ms a passage on this machine,
+# which is most of a search's latency); rerank only this many of the best
+# blended candidates so search and /ask stay interactive. 16 vs 24 scored
+# identically on the search eval (hit@1 90.5%, MRR 0.952) at 2/3 the cost.
+_RERANK_POOL = 16
+
+# Recent results, keyed on the query, its filters, and the state of the
+# index. Re-running a recent search (the history chips, the Ask screen's
+# follow-ups) then costs nothing, and any write to the index or change to
+# what is visible changes the key, so a cached answer is never stale.
+_CACHE: "OrderedDict[tuple, list[dict]]" = OrderedDict()
+_CACHE_SIZE = 64
+_CACHE_LOCK = threading.Lock()
 
 
 def _tokens(text: str) -> list[str]:
@@ -76,17 +92,29 @@ def _bm25_ids(query: str, n: int = 10) -> list[str]:
     return [ids[i] for i in order[:n] if scores[i] > 0]
 
 
-def _cross_encode(query: str, hits: list[dict]) -> list[dict]:
+def _reranker():
     global _RERANKER
     if _RERANKER is None:
         from sentence_transformers import CrossEncoder
+        t0 = time.perf_counter()
         _RERANKER = embed.load_local_model(CrossEncoder,
                                            settings.reranker_model)
-    scores = _RERANKER.predict([(query, h["text"]) for h in hits])
-    import math
+        log.info("Reranker %s loaded in %.1fs", settings.reranker_model,
+                 time.perf_counter() - t0)
+    return _RERANKER
+
+
+def _cross_encode(query: str, hits: list[dict]) -> list[dict]:
+    import torch
+
+    # Ask for raw logits and apply the sigmoid here, exactly once.
+    # sentence-transformers >= 3 already applies a sigmoid by default, so the
+    # old code's second sigmoid squeezed every score into 50-73% — ordering
+    # survived, but the "% match" the UI shows was meaningless.
+    scores = _reranker().predict([(query, h["text"]) for h in hits],
+                                 batch_size=8,
+                                 activation_fn=torch.nn.Identity())
     for h, s in zip(hits, scores):
-        # sigmoid: raw logits -> (0, 1), so the UI's "higher = better" score
-        # stays on the same scale with or without the reranker
         h["score"] = 1.0 / (1.0 + math.exp(-float(s)))
     return hits
 
@@ -94,13 +122,47 @@ def _cross_encode(query: str, hits: list[dict]) -> list[dict]:
 def retrieve(query: str, k: int = 6, department: str | None = None,
              doc_type: str | None = None) -> list[dict]:
     """Top-k chunks: vector ∪ BM25 candidates, blended score, reranked."""
+    visible = store.visible_doc_ids()
+    key = (query.strip().lower(), k, department, doc_type,
+           embed.index_version(), hash(frozenset(visible)),
+           settings.reranker_model)
+    with _CACHE_LOCK:
+        if key in _CACHE:
+            _CACHE.move_to_end(key)
+            log.debug("“%s” served from cache", query[:80])
+            return [dict(h) for h in _CACHE[key]]
+
+    t0 = time.perf_counter()
+    timings: dict[str, float] = {}
+    out = _retrieve(query, k, department, doc_type, visible, timings)
+    total = time.perf_counter() - t0
+    log.info("Search “%s” → %d passage%s from %d doc%s in %.2fs (%s)",
+             query[:80], len(out), "" if len(out) == 1 else "s",
+             len({h["metadata"].get("doc_id") for h in out}),
+             "" if len({h["metadata"].get("doc_id") for h in out}) == 1
+             else "s", total,
+             ", ".join(f"{k} {v * 1000:.0f}ms" for k, v in timings.items()),
+             extra={"ms": total * 1000})
+    with _CACHE_LOCK:
+        _CACHE[key] = [dict(h) for h in out]
+        while len(_CACHE) > _CACHE_SIZE:
+            _CACHE.popitem(last=False)
+    return out
+
+
+def _retrieve(query: str, k: int, department: str | None,
+              doc_type: str | None, visible: set[str],
+              timings: dict[str, float]) -> list[dict]:
+    t = time.perf_counter()
     # A reranker fixes ordering, so give it a wide pool to order.
     pool = min(k * 5, 50) if settings.reranker_model else min(k * 3, 20)
     hits = embed.search(query, k=pool, department=department,
                         doc_type=doc_type)
+    timings["vector"] = time.perf_counter() - t
 
     # Union in lexical candidates the vector search missed entirely —
     # this is what rescues exact-identifier queries (ref numbers, amounts).
+    t = time.perf_counter()
     seen = {f"{h['metadata'].get('doc_id')}::{h['metadata'].get('chunk')}"
             for h in hits}
     extra = [cid for cid in _bm25_ids(query, n=10) if cid not in seen]
@@ -118,24 +180,26 @@ def retrieve(query: str, k: int = 6, department: str | None = None,
             dist = 1.0 - float(q_emb @ np.asarray(ch["embedding"]))
             hits.append({"text": ch["text"], "metadata": meta,
                          "distance": dist})
+    timings["bm25"] = time.perf_counter() - t
 
     if not hits:
         return []
 
-    visible = store.visible_doc_ids()
     hits = [h for h in hits if h["metadata"].get("doc_id") in visible]
     if not hits:
         return []
 
     q_kw = _keywords(query)
     for h in hits:
-        vec_sim = 1.0 - h["distance"]          # chroma cosine distance
+        vec_sim = 1.0 - h["distance"]          # cosine distance (embed.search)
         h["score"] = 0.7 * vec_sim + 0.3 * _lexical(q_kw, h["text"])
     hits.sort(key=lambda h: h["score"], reverse=True)
 
     if settings.reranker_model:
+        t = time.perf_counter()
         hits = _cross_encode(query, hits[:_RERANK_POOL])
         hits.sort(key=lambda h: h["score"], reverse=True)
+        timings["rerank"] = time.perf_counter() - t
 
     # At most 2 chunks per document, so one long doc can't crowd out the rest.
     out, per_doc = [], {}

@@ -57,10 +57,18 @@ _VISIBLE_CLAUSE = ("(status IS NULL OR status = 'ready') "
                    "AND COALESCE(hidden, 0) = 0")
 
 
+_READY: set[str] = set()
+
+
 def _conn() -> sqlite3.Connection:
     _DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(_DB_PATH)
+    conn = sqlite3.connect(_DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
+    if str(_DB_PATH) in _READY:
+        return conn
+    # Once per database file: WAL lets the UI read while a background
+    # upload writes, instead of hitting "database is locked".
+    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute(_SCHEMA)
     conn.execute(_DUPLICATE_REVIEW_SCHEMA)
     for mig in ("ALTER TABLE documents ADD COLUMN corrected INTEGER DEFAULT 0",
@@ -74,6 +82,7 @@ def _conn() -> sqlite3.Connection:
             conn.execute(mig)
         except sqlite3.OperationalError:
             pass
+    _READY.add(str(_DB_PATH))
     return conn
 
 
@@ -110,6 +119,16 @@ def save_pending(doc_id: str, filename: str) -> None:
             (doc_id, filename, "document",
              datetime.now(timezone.utc).isoformat(), "processing"),
         )
+
+
+def fail_interrupted() -> int:
+    """Rows still 'processing' at startup were cut off by a restart: their
+    background task is gone, so they would spin in the UI forever."""
+    with _conn() as c:
+        cur = c.execute("UPDATE documents SET status = 'error', error = ? "
+                        "WHERE status = 'processing'",
+                        ("interrupted by a server restart — upload again",))
+        return cur.rowcount
 
 
 def mark_error(doc_id: str, message: str) -> None:

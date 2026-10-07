@@ -1,8 +1,10 @@
 """Semantic search across the indexed archive."""
+import time
+
 from fastapi import APIRouter, Query
 
 from app import store
-from app.pipeline import rank
+from app.pipeline import embed, rank
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -18,6 +20,7 @@ def search(q: str = Query(..., description="natural-language query"),
     retrieval /ask uses — not raw vector search. `score` is 0-1,
     higher = better.
     """
+    t0 = time.perf_counter()
     hits = rank.retrieve(q, k=k, department=department, doc_type=doc_type)
 
     docs: dict[str, dict] = {}
@@ -33,18 +36,19 @@ def search(q: str = Query(..., description="natural-language query"),
         })
         score = round(hit["score"], 4)
         entry["snippets"].append({
-            "text": hit["text"][:500], "score": score,
+            "text": embed.strip_header(hit["text"])[:500], "score": score,
         })
         if entry["best_score"] is None or score > entry["best_score"]:
             entry["best_score"] = score
 
     # attach summaries from the document store where we have them
     for doc_id, entry in docs.items():
-        record = store.get_document(doc_id)
+        record = store.get_document_summary(doc_id)
         if record:
             entry["summary"] = record["summary"]
             entry["subject"] = record["subject"]
             entry["date"] = record["date"]
 
     results = sorted(docs.values(), key=lambda d: -(d["best_score"] or 0))
-    return {"query": q, "results": results, "chunks_searched": len(hits)}
+    return {"query": q, "results": results, "chunks_searched": len(hits),
+            "took_ms": round((time.perf_counter() - t0) * 1000)}

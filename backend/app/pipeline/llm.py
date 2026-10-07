@@ -16,9 +16,35 @@ change. Data governance stays a deployment decision: point it at hardware the
 data is allowed to reach.
 """
 import json
+import time
+
 import httpx
 
+from app import activity
 from app.config import settings
+
+log = activity.get_logger("llm")
+
+
+def _log_call(model: str, seconds: float, prompt_tokens=None,
+              out_tokens=None, load_s: float = 0.0, streamed: bool = False,
+              gen_s: float | None = None):
+    """One line per generation: what ran, how big, how fast.
+
+    `gen_s` is time spent generating (Ollama's eval_duration); without it
+    tok/s would be diluted by prompt reading and model load.
+    """
+    parts = [model]
+    if prompt_tokens is not None and out_tokens is not None:
+        parts.append(f"{prompt_tokens} → {out_tokens} tokens")
+    parts.append(f"{seconds:.1f}s")
+    if out_tokens and (gen_s or seconds) > 0:
+        parts.append(f"{out_tokens / max(gen_s or seconds - load_s, 0.01):.0f}"
+                     " tok/s")
+    if load_s >= 1:
+        parts.append(f"incl. {load_s:.1f}s model load")
+    log.info("%s%s", "Streamed: " if streamed else "", " · ".join(parts),
+             extra={"ms": seconds * 1000})
 
 # One loaded MLX model per (model, adapter) pair, kept for the process lifetime
 # so an eval run over the test set doesn't reload weights on every call.
@@ -41,12 +67,15 @@ def _mlx_chat(messages: list[dict], temperature: float) -> str:
     prompt = tokenizer.apply_chat_template(
         messages, add_generation_prompt=True, tokenize=False
     )
+    t0 = time.perf_counter()
     text = generate(
         model, tokenizer, prompt,
         max_tokens=256,
         sampler=make_sampler(temp=temperature),
         verbose=False,
     )
+    _log_call(f"mlx:{settings.mlx_model.split('/')[-1]}",
+              time.perf_counter() - t0)
     return text.strip()
 
 
@@ -93,11 +122,22 @@ def _ollama_chat(messages: list[dict], temperature: float,
     elif json_mode:
         payload["format"] = "json"
 
-    resp = httpx.post(
-        f"{settings.llm_base_url}/api/chat", json=payload, timeout=120
-    )
+    t0 = time.perf_counter()
+    try:
+        resp = httpx.post(
+            f"{settings.llm_base_url}/api/chat", json=payload, timeout=180
+        )
+    except httpx.ConnectError as e:
+        log.error("Cannot reach Ollama at %s — is it running? (ollama serve)",
+                  settings.llm_base_url)
+        raise RuntimeError("The local model server (Ollama) is not running") from e
     resp.raise_for_status()
-    return resp.json()["message"]["content"].strip()
+    data = resp.json()
+    _log_call(settings.llm_model, time.perf_counter() - t0,
+              data.get("prompt_eval_count"), data.get("eval_count"),
+              (data.get("load_duration") or 0) / 1e9,
+              gen_s=(data.get("eval_duration") or 0) / 1e9 or None)
+    return data["message"]["content"].strip()
 
 
 def _openai_chat(messages: list[dict], temperature: float, json_mode: bool,
@@ -120,6 +160,7 @@ def _openai_chat(messages: list[dict], temperature: float, json_mode: bool,
     elif json_mode:
         payload["response_format"] = {"type": "json_object"}
 
+    t0 = time.perf_counter()
     resp = httpx.post(f"{settings.openai_base_url}/chat/completions",
                       json=payload, headers=_openai_headers(), timeout=180)
     if resp.status_code == 400 and schema is not None:
@@ -128,7 +169,11 @@ def _openai_chat(messages: list[dict], temperature: float, json_mode: bool,
         resp = httpx.post(f"{settings.openai_base_url}/chat/completions",
                           json=payload, headers=_openai_headers(), timeout=180)
     resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"].strip()
+    data = resp.json()
+    usage = data.get("usage") or {}
+    _log_call(payload["model"], time.perf_counter() - t0,
+              usage.get("prompt_tokens"), usage.get("completion_tokens"))
+    return data["choices"][0]["message"]["content"].strip()
 
 
 def _openai_headers() -> dict:
@@ -188,10 +233,13 @@ def chat_stream(prompt: str, system: str | None = None,
         model, tokenizer = _MLX_CACHE[key]
         full = tokenizer.apply_chat_template(
             messages, add_generation_prompt=True, tokenize=False)
+        t0 = time.perf_counter()
         for resp in stream_generate(
                 model, tokenizer, full, max_tokens=512,
                 sampler=make_sampler(temp=temperature)):
             yield resp.text
+        _log_call(f"mlx:{settings.mlx_model.split('/')[-1]}",
+                  time.perf_counter() - t0, None, None, streamed=True)
         return
 
     if settings.llm_backend == "openai":
@@ -201,6 +249,7 @@ def chat_stream(prompt: str, system: str | None = None,
             "temperature": temperature,
             "stream": True,
         }
+        t0 = time.perf_counter()
         with httpx.stream("POST",
                           f"{settings.openai_base_url}/chat/completions",
                           json=payload, headers=_openai_headers(),
@@ -211,6 +260,8 @@ def chat_stream(prompt: str, system: str | None = None,
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
+                    _log_call(payload["model"], time.perf_counter() - t0,
+                              streamed=True)
                     return
                 try:
                     delta = (json.loads(data)["choices"][0]
@@ -229,18 +280,35 @@ def chat_stream(prompt: str, system: str | None = None,
         "think": settings.llm_think,
         "options": {"temperature": temperature},
     }
-    with httpx.stream("POST", f"{settings.llm_base_url}/api/chat",
-                      json=payload, timeout=300) as r:
-        r.raise_for_status()
-        for line in r.iter_lines():
-            if not line:
-                continue
-            piece = json.loads(line)
-            delta = piece.get("message", {}).get("content", "")
-            if delta:
-                yield delta
-            if piece.get("done"):
-                return
+    t0 = time.perf_counter()
+    try:
+        with httpx.stream("POST", f"{settings.llm_base_url}/api/chat",
+                          json=payload, timeout=300) as r:
+            r.raise_for_status()
+            first = None
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                piece = json.loads(line)
+                delta = piece.get("message", {}).get("content", "")
+                if delta:
+                    if first is None:
+                        first = time.perf_counter() - t0
+                        log.debug("First token after %.1fs", first)
+                    yield delta
+                if piece.get("done"):
+                    _log_call(settings.llm_model, time.perf_counter() - t0,
+                              piece.get("prompt_eval_count"),
+                              piece.get("eval_count"),
+                              (piece.get("load_duration") or 0) / 1e9,
+                              streamed=True,
+                              gen_s=(piece.get("eval_duration") or 0) / 1e9
+                              or None)
+                    return
+    except httpx.ConnectError as e:
+        log.error("Cannot reach Ollama at %s — is it running? (ollama serve)",
+                  settings.llm_base_url)
+        raise RuntimeError("The local model server (Ollama) is not running") from e
 
 
 def chat_json(prompt: str, system: str | None = None,

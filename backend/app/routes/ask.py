@@ -7,16 +7,18 @@ questions are condensed against the thread history before retrieval, and
 responsive. Retrieval and generation both happen on this machine.
 """
 import json
+import time
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import auth, chatstore, store
-from app.pipeline import rank
+from app import activity, auth, chatstore, store
+from app.pipeline import embed, rank
 from app.pipeline.llm import chat, chat_stream
 
 router = APIRouter(prefix="/ask", tags=["ask"])
+log = activity.get_logger("ask")
 
 _SYSTEM = (
     "You are an assistant answering questions about KMRL's internal document "
@@ -55,8 +57,12 @@ def _standalone_question(question: str, history: list[dict]) -> str:
         rewritten = chat(f"Conversation so far:\n{turns}\n\n"
                          f"Follow-up: {question}",
                          system=_CONDENSE, temperature=0.0).strip()
+        if rewritten:
+            log.info("Follow-up rewritten for search: “%s”", rewritten[:160])
         return rewritten or question
-    except Exception:
+    except Exception as e:
+        log.warning("Could not condense the follow-up (%s); searching with "
+                    "it as asked", e)
         return question
 
 
@@ -70,7 +76,7 @@ def _gather(query: str, req: AskRequest):
         d_id = meta.get("doc_id", "?")
         if d_id not in doc_no:
             doc_no[d_id] = len(doc_no) + 1
-            rec = store.get_document(d_id) or {}
+            rec = store.get_document_summary(d_id) or {}
             sources.append({
                 "n": doc_no[d_id],
                 "doc_id": d_id,
@@ -78,7 +84,7 @@ def _gather(query: str, req: AskRequest):
                 "department": meta.get("department"),
                 "doc_type": meta.get("doc_type"),
                 "summary": rec.get("summary"),
-                "snippet": hit["text"][:280],
+                "snippet": embed.strip_header(hit["text"])[:280],
             })
         fname = meta.get("filename") or "unknown file"
         label = f"{fname} — {meta.get('department')}/{meta.get('doc_type')}"
@@ -137,6 +143,8 @@ def ask_stream(req: AskRequest, user: dict = auth.Viewer):
         def ev(obj):
             return f"data: {json.dumps(obj)}\n\n"
 
+        t0 = time.perf_counter()
+        log.info("%s asks: “%s”", user["username"], req.question[:160])
         try:
             query = _standalone_question(req.question, history)
             sources, blocks = _gather(query, req)
@@ -157,8 +165,13 @@ def ask_stream(req: AskRequest, user: dict = auth.Viewer):
             answer = "".join(parts)
             chatstore.add_message(conv["id"], "user", req.question)
             chatstore.add_message(conv["id"], "assistant", answer, sources)
+            log.info("Answered from %d source%s in %.1fs", len(sources),
+                     "" if len(sources) == 1 else "s",
+                     time.perf_counter() - t0,
+                     extra={"ms": (time.perf_counter() - t0) * 1000})
             yield ev({"type": "done", "conversation_id": conv["id"]})
         except Exception as e:  # surface failures to the client, not a hang
+            log.error("Ask failed: %s", e)
             yield ev({"type": "error", "detail": str(e)})
 
     return StreamingResponse(gen(), media_type="text/event-stream",

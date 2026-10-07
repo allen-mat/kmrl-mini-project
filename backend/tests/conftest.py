@@ -3,8 +3,13 @@
 Tests that exercise the auth layer itself re-enable it explicitly via the
 `enforced_auth` fixture.
 """
+import os
 import sys
 from pathlib import Path
+
+# before app.config is imported: keep test log lines out of data/kmrl.log
+os.environ.setdefault("KMRL_LOG_FILE", "false")
+os.environ.setdefault("KMRL_WARM_PIPELINE", "false")
 
 import pytest
 

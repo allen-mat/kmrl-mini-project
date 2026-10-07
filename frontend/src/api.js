@@ -27,6 +27,81 @@ async function request(path, options = {}) {
   return res.json();
 }
 
+// Upload with byte-level progress (fetch can't report upload progress).
+export function uploadWithProgress(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${BASE}/upload`);
+    const h = authHeaders();
+    Object.entries(h).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      let body = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* non-JSON error page */
+      }
+      if (xhr.status === 401) {
+        setToken(null);
+        window.dispatchEvent(new Event("kmrl:logout"));
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body);
+      else reject(new Error(body.detail || `${xhr.status} ${xhr.statusText}`));
+    };
+    xhr.onerror = () => reject(new Error("Could not reach the server"));
+    const form = new FormData();
+    form.append("file", file);
+    xhr.send(form);
+  });
+}
+
+// Fetch an authenticated file and hand it to the browser as a download.
+export async function downloadFile(path, filename) {
+  const res = await fetch(`${BASE}${path}`, { headers: authHeaders() });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    throw new Error(detail.detail || `${res.status} ${res.statusText}`);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), {
+    href: url,
+    download: filename,
+  });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Read a Server-Sent Events response body, calling onMessage per event.
+// Resolves when the server closes the stream or `signal` aborts.
+export async function readEventStream(path, { onMessage, signal }) {
+  const res = await fetch(`${BASE}${path}`, {
+    headers: authHeaders(),
+    signal,
+  });
+  if (!res.ok) {
+    const err = new Error(`${res.status} ${res.statusText}`);
+    err.status = res.status;
+    throw err;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    buf += decoder.decode(value, { stream: true });
+    const events = buf.split("\n\n");
+    buf = events.pop();
+    for (const ev of events) {
+      const line = ev.trim();
+      if (line.startsWith("data: ")) onMessage(JSON.parse(line.slice(6)));
+    }
+  }
+}
+
 export const api = {
   health: () => request("/health"),
   system: () => request("/system"),

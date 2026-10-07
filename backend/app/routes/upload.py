@@ -1,39 +1,45 @@
 """Upload: accept + validate the file fast, run the pipeline in the background.
 
 The pipeline (convert → classify → summarize → index) takes tens of seconds
-of local-LLM time per document, so the route no longer blocks on it. It
-returns {doc_id, status: "processing"} immediately; clients poll
-GET /documents/{doc_id} until status is "ready" (or "error").
+of local-LLM time per document, so the route never blocks on it. It returns
+{doc_id, status: "processing"} immediately; clients follow progress through
+GET /activity/jobs (stage by stage) or poll GET /documents/{doc_id}.
+
+A file whose exact content is already in the archive comes back
+{status: "ready", reused: true} with no processing at all.
 """
 import shutil
 import tempfile
-import threading
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 
-from app import auth, store
+from app import activity, auth, store
 from app.pipeline import convert
-from app.pipeline.process import _doc_id, process_file
+from app.pipeline.process import WORK_LOCK, _doc_id, process_file
 
 router = APIRouter(prefix="/upload", tags=["upload"])
+log = activity.get_logger("upload")
 
 SUPPORTED = (convert.CAD_EXTENSIONS | convert.TEXT_DOC_EXTENSIONS
              | convert.IMAGE_EXTENSIONS)
 
-# One document at a time through the heavy pipeline: the local LLM serializes
-# requests anyway, and this keeps Docling/MLX access single-threaded.
-_WORK_LOCK = threading.Lock()
+# Kept for anything that imported the old name.
+_WORK_LOCK = WORK_LOCK
 
 
 def _process_in_background(named: Path, tmp_dir: Path, doc_id: str) -> None:
     try:
-        with _WORK_LOCK:
+        with WORK_LOCK:
             process_file(named)
     except Exception as e:
         store.mark_error(doc_id, str(e))
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _size(n: int) -> str:
+    return f"{n / 1_048_576:.1f} MB" if n >= 1_048_576 else f"{n / 1024:.0f} KB"
 
 
 @router.post("")
@@ -46,20 +52,41 @@ async def upload(background: BackgroundTasks,
     safe_name = Path(file.filename or "upload.bin").name  # strip any path
     ext = Path(safe_name).suffix.lower()
     if ext not in SUPPORTED:
+        log.warning("Rejected %s: unsupported format %s", safe_name,
+                    ext or "(none)")
         raise HTTPException(status_code=422,
                             detail=f"Unsupported format: {ext or safe_name}")
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="kmrl_upload_"))
     named = tmp_dir / safe_name
     try:
-        with named.open("wb") as out:
-            out.write(await file.read())
+        data = await file.read()
+        if not data:
+            raise HTTPException(status_code=422, detail="File is empty")
+        named.write_bytes(data)
         doc_id = _doc_id(named)                # content hash — cheap
     except Exception:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         raise
 
+    existing = store.get_document_summary(doc_id)
+    if existing and existing["status"] == "ready" and existing["chunks"]:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        log.info("%s is already in the archive (same content as %s) — "
+                 "nothing to do", safe_name, existing["filename"],
+                 extra={"doc_id": doc_id})
+        return {"doc_id": doc_id, "filename": safe_name, "status": "ready",
+                "reused": True}
+
     store.save_pending(doc_id, safe_name)
+    activity.start_job(doc_id, safe_name, source=user["username"],
+                       size=len(data))
+    ahead = sum(1 for j in activity.jobs()
+                if j["status"] in ("queued", "running") and j["doc_id"] != doc_id)
+    log.info("Received %s (%s) from %s — queued%s", safe_name,
+             _size(len(data)), user["username"],
+             f", {ahead} ahead of it" if ahead else "",
+             extra={"doc_id": doc_id})
     auth.audit(user["username"], "upload", f"{safe_name} -> {doc_id} (queued)")
     background.add_task(_process_in_background, named, tmp_dir, doc_id)
     return {"doc_id": doc_id, "filename": safe_name, "status": "processing"}

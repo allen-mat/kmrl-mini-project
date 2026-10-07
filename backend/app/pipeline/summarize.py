@@ -8,8 +8,11 @@ so page 40 of a long report still influences the final abstract.
 extraction into the same LLM call as the summary, cutting one full local
 generation per document.
 """
+from app import activity
 from app.pipeline import extract
 from app.pipeline.llm import chat, chat_json
+
+log = activity.get_logger("summarize")
 
 _SYSTEM = (
     "You summarize internal documents for Kochi Metro Rail Limited staff. "
@@ -82,8 +85,11 @@ def summarize_and_extract(markdown: str) -> tuple[dict, dict]:
     # ---- map: summarize each section independently (unchanged) ----
     sections = [markdown[i: i + _SECTION_CHARS]
                 for i in range(0, len(markdown), _SECTION_CHARS)]
+    log.info("Long document (%s chars): summarising %d sections first",
+             f"{len(markdown):,}", len(sections))
     partials = []
     for i, section in enumerate(sections):
+        log.info("Section %d/%d", i + 1, len(sections))
         text = chat(
             f"Summarize this section ({i + 1}/{len(sections)}) of a longer "
             "document in 2-3 sentences. Keep concrete facts (dates, ids, "
@@ -125,8 +131,9 @@ def _combined_pass(text: str, head: str | None = None,
         if summary:
             return ({"summary": summary, "key_points": points},
                     extract.clean_entities(raw.get("entities") or {}))
-    except Exception:
-        pass
+    except Exception as e:
+        log.warning("Combined summary reply unusable (%s) — falling back to "
+                    "two separate calls", e)
 
     return (_summarize_pass(text, note=note),
             extract.extract_entities(head or text))

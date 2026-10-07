@@ -3,10 +3,14 @@
 Uses a small local embedding model (bge-small) so everything runs on the M4
 with no API calls. ChromaDB persists to disk under data/chroma_db.
 """
+import time
 from functools import lru_cache
 
+from app import activity
 from app.config import settings
 from app.pipeline.chunk import chunk_markdown
+
+log = activity.get_logger("index")
 
 
 def load_local_model(cls, name: str):
@@ -33,7 +37,11 @@ def load_local_model(cls, name: str):
 def _embedder():
     from sentence_transformers import SentenceTransformer
 
-    return load_local_model(SentenceTransformer, settings.embed_model)
+    t0 = time.perf_counter()
+    model = load_local_model(SentenceTransformer, settings.embed_model)
+    log.info("Embedder %s loaded on %s in %.1fs", settings.embed_model,
+             model.device, time.perf_counter() - t0)
+    return model
 
 
 @lru_cache(maxsize=1)
@@ -45,7 +53,29 @@ def _collection():
     client = chromadb.PersistentClient(
         path=settings.chroma_dir,
         settings=ChromaSettings(anonymized_telemetry=False))
-    return client.get_or_create_collection(settings.collection_name)
+    # New collections use cosine distance. Older ones were created with
+    # Chroma's default (squared L2); `_to_cos_dist` makes both read the same.
+    return client.get_or_create_collection(
+        settings.collection_name, metadata={"hnsw:space": "cosine"})
+
+
+def _space(col) -> str:
+    try:
+        cfg = col.configuration_json or {}
+        return (cfg.get("hnsw") or {}).get("space") or "l2"
+    except Exception:
+        return (col.metadata or {}).get("hnsw:space", "l2")
+
+
+def _to_cos_dist(dist: float, space: str) -> float:
+    """Chroma distance -> cosine distance (1 - cos), whatever the metric.
+
+    Vectors are unit-normalised, so squared L2 is exactly 2·(1 - cos). The
+    old code read squared L2 as if it were cosine distance, which halved
+    every vector hit's similarity relative to the BM25 extras (scored with a
+    true dot product) before the blend.
+    """
+    return dist / 2.0 if space == "l2" else dist
 
 
 # Bumped on every write to the collection. Consumers that cache anything
@@ -110,6 +140,14 @@ def _chunk_header(metadata: dict) -> str:
     return "[Document: " + " — ".join(b for b in bits if b) + "]"
 
 
+def strip_header(chunk: str) -> str:
+    """Chunk text without the `[Document: …]` identity line — that line is
+    for the indexes and the model, not for people reading a snippet."""
+    if chunk.startswith("[Document:"):
+        return chunk.split("\n", 1)[1] if "\n" in chunk else ""
+    return chunk
+
+
 def index_document(doc_id: str, text: str, metadata: dict) -> int:
     """Chunk, embed, and upsert a document. Returns number of chunks indexed."""
     header = _chunk_header(metadata)
@@ -124,6 +162,7 @@ def index_document(doc_id: str, text: str, metadata: dict) -> int:
     except Exception:
         pass
 
+    t0 = time.perf_counter()
     embeddings = _embedder().encode(chunks, normalize_embeddings=True).tolist()
     ids = [f"{doc_id}::{i}" for i in range(len(chunks))]
     metadatas = [{**metadata, "doc_id": doc_id, "chunk": i} for i in range(len(chunks))]
@@ -132,6 +171,8 @@ def index_document(doc_id: str, text: str, metadata: dict) -> int:
         ids=ids, documents=chunks, embeddings=embeddings, metadatas=metadatas
     )
     _bump_version()
+    log.info("Indexed %d passage%s in %.1fs", len(chunks),
+             "" if len(chunks) == 1 else "s", time.perf_counter() - t0)
     return len(chunks)
 
 
@@ -179,14 +220,16 @@ def search(query: str, k: int = 5, department: str | None = None,
     elif clauses:
         where = {"$and": clauses}
 
-    res = _collection().query(query_embeddings=q_emb, n_results=k,
-                              where=where)
+    col = _collection()
+    res = col.query(query_embeddings=q_emb, n_results=k, where=where)
 
+    space = _space(col)
     hits = []
     for doc, meta, dist in zip(
         res["documents"][0], res["metadatas"][0], res["distances"][0]
     ):
-        hits.append({"text": doc, "metadata": meta, "distance": dist})
+        hits.append({"text": doc, "metadata": meta,
+                     "distance": _to_cos_dist(dist, space)})
     return hits
 
 
@@ -230,8 +273,10 @@ def similar_to(doc_id: str, k: int = 4) -> list[dict]:
     res = col.query(query_embeddings=[list(emb)], n_results=k + 6,
                     where={"doc_id": {"$ne": doc_id}})
 
+    space = _space(col)
     seen: dict[str, dict] = {}
     for meta, dist in zip(res["metadatas"][0], res["distances"][0]):
+        dist = _to_cos_dist(dist, space)
         other = meta.get("doc_id")
         if other and other not in seen:
             seen[other] = {

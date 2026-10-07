@@ -147,7 +147,13 @@ export default function SearchScreen() {
               document{results.results.length === 1 ? "" : "s"}
             </span>
             <span>
-              {results.chunks_searched} passages searched
+              {results.chunks_searched} passages ranked
+              {results.took_ms != null &&
+                ` in ${
+                  results.took_ms < 1000
+                    ? `${results.took_ms} ms`
+                    : `${(results.took_ms / 1000).toFixed(1)} s`
+                }`}
             </span>
             {top && (
               <span>

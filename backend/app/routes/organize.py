@@ -10,12 +10,13 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from app import auth
+from app import activity, auth
 from app.config import settings
 from app.pipeline import convert, organize
-from app.pipeline.process import process_file
+from app.pipeline.process import WORK_LOCK, _doc_id, process_file
 
 router = APIRouter(prefix="/organize", tags=["organize"])
+log = activity.get_logger("organize")
 
 SKIP_NAMES = {".ds_store", "thumbs.db"}
 
@@ -38,9 +39,17 @@ def _plan_folder(folder: Path, apply: bool) -> dict:
              if p.is_file() and p.name.lower() not in SKIP_NAMES
              and not p.name.startswith(".")]
 
-    for path in files:
+    mode = "apply" if apply else "dry run"
+    log.info("Organize (%s): %d file(s) in %s", mode, len(files), folder)
+    for i, path in enumerate(files, 1):
         try:
-            record = process_file(path)
+            doc_id = _doc_id(path)
+            activity.start_job(doc_id, path.name, source="organize",
+                               size=path.stat().st_size)
+            log.info("[%d/%d] %s", i, len(files), path.name,
+                     extra={"doc_id": doc_id})
+            with WORK_LOCK:
+                record = process_file(path)
         except Exception as e:
             errors.append({"file": path.name, "error": str(e)})
             continue
@@ -69,6 +78,8 @@ def _plan_folder(folder: Path, apply: bool) -> dict:
             entry["action"] = "planned (dry run)"
         entries.append(entry)
 
+    log.info("Organize (%s) finished: %d planned, %d failed", mode,
+             len(entries), len(errors))
     return {
         "folder": str(folder),
         "mode": "apply" if apply else "dry_run",
@@ -90,6 +101,6 @@ def apply(req: OrganizeRequest, user: dict = auth.Officer):
     """Execute the plan: COPY files into the organized structure."""
     result = _plan_folder(_resolve_folder(req.folder), apply=True)
     auth.audit(user["username"], "organize_apply",
-               f"{req.folder}: {result['organized']} copied, "
+               f"{req.folder}: {result['planned']} copied, "
                f"{result['failed']} failed")
     return result

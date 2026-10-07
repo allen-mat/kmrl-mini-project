@@ -1,13 +1,16 @@
 """FastAPI entrypoint for the KMRL document intelligence backend."""
 import asyncio
+import time
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app import auth
-from app.routes import (ask, auth_routes, documents, organize, rti,
-                        search, system, upload)
+from app import activity, auth, store
+from app.routes import (activity as activity_routes, ask, auth_routes,
+                        documents, organize, rti, search, system, upload)
+
+log = activity.get_logger("system")
 
 async def _warm_models() -> None:
     """Load the embedder and reranker before the first user request.
@@ -19,25 +22,53 @@ async def _warm_models() -> None:
     at startup moves that cost off the request path; the API answers /health
     normally while it happens.
     """
-    from app.pipeline import embed, rank
+    from app.pipeline import convert, embed, rank
 
-    def _load():
+    def _search_models():
         embed._embedder()
         if settings.reranker_model:
             rank._cross_encode("warmup", [{"text": "warmup"}])
 
-    try:
-        await asyncio.to_thread(_load)
-    except Exception as e:
-        # a cold first search is a slow app, not a broken one — but a model
-        # that cannot load at all (e.g. missing from the offline cache) will
-        # fail every search, so say why now rather than per request
-        import logging
-        logging.getLogger("uvicorn.error").warning("Model warm-up failed: %s", e)
+    # Then the upload path: Docling's layout models (~4s) and the LLM
+    # itself (~5s to page a 7-8B model into memory). Without this the first
+    # upload of a session pays both on top of its own processing.
+    steps = [("search models", _search_models)]
+    if settings.warm_pipeline:
+        steps += [("document converter", convert._docling),
+                  ("local LLM", _warm_llm)]
+    for name, fn in steps:
+        t0 = time.perf_counter()
+        try:
+            await asyncio.to_thread(fn)
+            log.info("Warm-up: %s ready (%.1fs)", name,
+                     time.perf_counter() - t0)
+        except Exception as e:
+            # a cold first request is a slow app, not a broken one — but a
+            # model that cannot load at all (e.g. missing from the offline
+            # cache) will fail every request, so say why now
+            log.warning("Warm-up: %s failed — %s", name, e)
+
+
+def _warm_llm() -> None:
+    """Load the model into Ollama's memory without generating anything."""
+    if settings.llm_backend != "ollama":
+        return
+    import httpx
+
+    httpx.post(f"{settings.llm_base_url}/api/generate",
+               json={"model": settings.llm_model,
+                     "keep_alive": settings.llm_keep_alive},
+               timeout=120).raise_for_status()
 
 
 @asynccontextmanager
 async def lifespan(app):
+    log.info("Docket backend starting — LLM %s via %s, embedder %s",
+             _model_name(), settings.llm_backend, settings.embed_model)
+    stale = store.fail_interrupted()
+    if stale:
+        log.warning("%d upload(s) were interrupted by the last shutdown — "
+                    "marked failed; upload them again", stale)
     tasks = [asyncio.create_task(_warm_models())]
     if settings.watch_inbox:
         from app.watcher import watch_inbox
@@ -59,7 +90,30 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def _log_requests(request: Request, call_next):
+    """Log failures and slow requests; routine fast reads stay quiet."""
+    t0 = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        log.exception("%s %s crashed", request.method, request.url.path)
+        raise
+    ms = (time.perf_counter() - t0) * 1000
+    path = request.url.path
+    if not path.startswith("/activity") and (
+            response.status_code >= 500
+            or (response.status_code >= 400 and response.status_code != 401)
+            or ms > 3000):
+        level = "error" if response.status_code >= 500 else (
+            "warning" if response.status_code >= 400 else "info")
+        getattr(log, level)("%s %s → %d in %.0f ms", request.method, path,
+                            response.status_code, ms, extra={"ms": ms})
+    return response
+
+
 app.include_router(auth_routes.router)
+app.include_router(activity_routes.router, dependencies=[auth.Officer])
 app.include_router(upload.router, dependencies=[auth.Officer])
 app.include_router(search.router, dependencies=[auth.Viewer])
 app.include_router(ask.router, dependencies=[auth.Viewer])
@@ -76,18 +130,19 @@ def root():
         "model": settings.llm_model,
         "endpoints": ["/upload", "/search", "/ask", "/documents",
                       "/organize/plan", "/organize/apply",
-                      "/system", "/health", "/docs"],
+                      "/system", "/activity/stream", "/health", "/docs"],
     }
+
+
+def _model_name() -> str:
+    return {"mlx": settings.mlx_model,
+            "openai": settings.openai_model or settings.llm_model}.get(
+                settings.llm_backend, settings.llm_model)
 
 
 @app.get("/health")
 def health():
-    """Report whether the local LLM is reachable."""
-    import httpx
-
-    try:
-        r = httpx.get(f"{settings.llm_base_url}/api/tags", timeout=3)
-        llm_ok = r.status_code == 200
-    except Exception:
-        llm_ok = False
-    return {"status": "ok", "llm_reachable": llm_ok, "model": settings.llm_model}
+    """Report whether the configured LLM backend is reachable."""
+    return {"status": "ok", "llm_reachable": system.llm_reachable(),
+            "model": _model_name(), "backend": settings.llm_backend,
+            "busy": activity_routes.process.WORK_LOCK.locked()}

@@ -1,12 +1,22 @@
-import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, uploadWithProgress } from "../api";
+import { fmtMs, useActivity } from "../activityState";
+import { LogConsole, PipelineSteps } from "./activityUi";
 import { Badge, ErrorBox, PageHeader, SectionCard } from "./ui";
 
 const POLL_MS = 2000;
+const PARALLEL_UPLOADS = 3;
 
-// The upload endpoint now returns immediately; the full record arrives later
-// via GET /documents/{id}. Map that flat store row back to the shape the
-// result cards render.
+const STAGE_TEXT = {
+  queued: "Waiting its turn",
+  convert: "Reading the file",
+  classify: "Classifying",
+  summarize: "Summarizing",
+  index: "Indexing for search",
+};
+
+// The upload endpoint returns immediately; the full record arrives later via
+// GET /documents/{id}. Map that flat store row to the shape the cards render.
 function toRecord(doc) {
   if (doc.kind === "cad") {
     return {
@@ -31,70 +41,146 @@ function toRecord(doc) {
   };
 }
 
+function fmtSize(n) {
+  if (n == null) return "";
+  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+// Run `fn` over `items` with at most `limit` in flight.
+async function pool(items, limit, fn) {
+  const queue = [...items];
+  const workers = Array.from({ length: Math.min(limit, queue.length) }, async () => {
+    while (queue.length) await fn(queue.shift());
+  });
+  await Promise.all(workers);
+}
+
 export default function UploadScreen() {
-  // {key, doc_id, filename, status: 'processing'|'ready'|'error', record?, error?}
+  // {key, filename, size, phase: 'uploading'|'processing'|'ready'|'error',
+  //  progress, doc_id?, reused?, record?, error?}
   const [items, setItems] = useState([]);
   const [error, setError] = useState(null);
   const [dragOver, setDragOver] = useState(false);
+  const [openLog, setOpenLog] = useState(null);
   const inputRef = useRef(null);
+  const activity = useActivity();
+
+  const patch = (key, changes) =>
+    setItems((xs) => xs.map((i) => (i.key === key ? { ...i, ...changes } : i)));
 
   async function handleFiles(fileList) {
     const files = Array.from(fileList || []).filter(Boolean);
     if (!files.length) return;
     setError(null);
-    for (const f of files) {
+    const batch = files.map((f, n) => ({
+      key: `${Date.now()}-${n}-${f.name}`,
+      file: f,
+    }));
+    setItems((xs) => [
+      ...batch.map(({ key, file }) => ({
+        key,
+        filename: file.name,
+        size: file.size,
+        phase: "uploading",
+        progress: 0,
+      })),
+      ...xs,
+    ]);
+    await pool(batch, PARALLEL_UPLOADS, async ({ key, file }) => {
       try {
-        const res = await api.upload(f); // fast: processing runs server-side
-        setItems((xs) => [
-          {
-            key: `${res.doc_id}-${Date.now()}`,
-            doc_id: res.doc_id,
-            filename: res.filename,
-            status: "processing",
-          },
-          ...xs,
-        ]);
+        const res = await uploadWithProgress(file, (p) =>
+          patch(key, { progress: p })
+        );
+        patch(key, {
+          doc_id: res.doc_id,
+          phase: res.status === "ready" ? "ready" : "processing",
+          reused: !!res.reused,
+          progress: 1,
+        });
       } catch (err) {
-        setError(`${f.name}: ${err.message}`);
+        patch(key, { phase: "error", error: err.message });
       }
-    }
+    });
   }
 
-  // Poll in-flight uploads until the pipeline marks them ready or failed.
+  const jobsById = useMemo(() => {
+    const m = {};
+    for (const j of activity?.jobs || []) m[j.doc_id] = j;
+    return m;
+  }, [activity?.jobs]);
+
+  // Follow processing items: the live job feed says when they finish; without
+  // it (connection down) fall back to polling the document.
   useEffect(() => {
-    if (!items.some((i) => i.status === "processing")) return;
+    const live = activity?.connected;
+    for (const i of items) {
+      if (i.phase !== "processing") continue;
+      const job = jobsById[i.doc_id];
+      if (job?.status === "error")
+        patch(i.key, { phase: "error", error: job.error });
+      else if (job?.status === "ready") patch(i.key, { phase: "ready" });
+    }
+    const unfollowed = (i) =>
+      i.phase === "processing" && (!live || !jobsById[i.doc_id]);
+    if (!items.some(unfollowed)) return undefined;
     const t = setInterval(async () => {
-      const next = await Promise.all(
-        items.map(async (i) => {
-          if (i.status !== "processing") return i;
-          try {
-            const doc = await api.document(i.doc_id);
-            if (doc.status === "ready")
-              return { ...i, status: "ready", record: toRecord(doc) };
-            if (doc.status === "error")
-              return { ...i, status: "error", error: doc.error };
-          } catch {
-            /* transient — keep polling */
-          }
-          return i;
-        })
-      );
-      setItems(next);
+      for (const i of items) {
+        if (!unfollowed(i)) continue;
+        try {
+          const doc = await api.document(i.doc_id);
+          if (doc.status === "ready") patch(i.key, { phase: "ready" });
+          if (doc.status === "error")
+            patch(i.key, { phase: "error", error: doc.error });
+        } catch {
+          /* transient — keep polling */
+        }
+      }
     }, POLL_MS);
     return () => clearInterval(t);
+  }, [items, jobsById, activity?.connected]);
+
+  // Fetch each finished document's record once, for the badges and summary.
+  useEffect(() => {
+    for (const i of items) {
+      if (i.phase !== "ready" || i.record || i.fetching) continue;
+      patch(i.key, { fetching: true });
+      api
+        .document(i.doc_id)
+        .then((doc) => patch(i.key, { record: toRecord(doc) }))
+        .catch(() => {}); // badges are a nicety; the row already says Ready
+    }
   }, [items]);
 
-  const processing = items.filter((i) => i.status === "processing").length;
-  const record = items.find((i) => i.status === "ready")?.record ?? null;
+  const inFlight = items.filter(
+    (i) => i.phase === "uploading" || i.phase === "processing"
+  ).length;
+  const ready = items.filter((i) => i.phase === "ready").length;
+  const failed = items.filter((i) => i.phase === "error").length;
+  const record = items.find((i) => i.record)?.record ?? null;
 
-  const ready = items.filter((i) => i.status === "ready").length;
+  const filenames = useMemo(() => {
+    const m = {};
+    for (const j of activity?.jobs || []) m[j.doc_id] = j.filename;
+    for (const i of items) if (i.doc_id) m[i.doc_id] = i.filename;
+    return m;
+  }, [activity?.jobs, items]);
+
+  const pipelineEvents = useMemo(
+    () =>
+      (activity?.events || []).filter(
+        (e) =>
+          e.doc_id ||
+          ["upload", "pipeline", "convert", "inbox", "organize"].includes(e.source)
+      ),
+    [activity?.events]
+  );
 
   return (
     <div>
       <PageHeader title="Upload">
-        Files are accepted straight away. Converting, classifying, summarizing
-        and indexing run in the background on this machine, so you can keep
-        working while they finish.
+        Files are accepted straight away. Reading, classifying, summarizing and
+        indexing run in the background on this machine. Each file shows which
+        step it is on, and the log below shows every step as it happens.
       </PageHeader>
 
       <div
@@ -117,7 +203,7 @@ export default function UploadScreen() {
         }}
         role="button"
         tabIndex={0}
-        className={`flex cursor-pointer flex-col items-center rounded-2xl border border-dashed px-6 py-16 text-center transition-colors ${
+        className={`flex cursor-pointer flex-col items-center rounded-2xl border border-dashed px-6 py-14 text-center transition-colors ${
           dragOver
             ? "border-brand bg-brand/5"
             : "border-line-strong bg-surface hover:border-brand/40"
@@ -128,7 +214,10 @@ export default function UploadScreen() {
           type="file"
           multiple
           hidden
-          onChange={(e) => handleFiles(e.target.files)}
+          onChange={(e) => {
+            handleFiles(e.target.files);
+            e.target.value = "";
+          }}
         />
         <svg aria-hidden="true" viewBox="0 0 24 24" className="h-8 w-8 text-brand">
           <path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -139,7 +228,8 @@ export default function UploadScreen() {
         </div>
         <div className="mt-2 max-w-md text-sm leading-6 text-ink/50">
           PDF, Word, Excel, scanned images, email, and DXF or DWG drawings.
-          Several at once is fine.
+          Several at once is fine. A file already in the archive is recognised
+          instantly and not processed twice.
         </div>
       </div>
 
@@ -155,12 +245,15 @@ export default function UploadScreen() {
           className="mt-8"
           title="This session"
           actions={
-            <span className="text-[13px] text-ink/50">
-              {ready} of {items.length} done
-              {processing > 0 && (
-                <span className="ml-2 inline-flex items-center gap-1.5 text-accent">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-                  {processing} processing
+            <span className="flex items-center gap-3 text-[13px] text-ink/50">
+              <span>
+                {ready} of {items.length} done
+              </span>
+              {failed > 0 && <span className="text-danger">{failed} failed</span>}
+              {inFlight > 0 && (
+                <span className="inline-flex items-center gap-1.5 text-accent">
+                  <span className="live-dot" data-busy="true" />
+                  {inFlight} in progress
                 </span>
               )}
             </span>
@@ -168,37 +261,47 @@ export default function UploadScreen() {
         >
           <ul className="divide-y divide-line">
             {items.map((i) => (
-              <li
+              <UploadRow
                 key={i.key}
-                className="flex flex-col gap-2 px-5 py-3.5 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6"
-              >
-                <span className="truncate text-ink/85">{i.filename}</span>
-                <span className="flex shrink-0 flex-wrap items-center gap-1.5">
-                  {i.status === "processing" && (
-                    <span className="text-[13px] text-ink/45">
-                      Converting, classifying, indexing…
-                    </span>
-                  )}
-                  {i.status === "error" && (
-                    <span className="text-[13px] text-danger">
-                      Failed: {i.error || "unknown error"}
-                    </span>
-                  )}
-                  {i.status === "ready" && i.record?.kind === "cad" && (
-                    <Badge tone="amber">CAD drawing, catalogued</Badge>
-                  )}
-                  {i.status === "ready" && i.record?.kind === "document" && (
-                    <>
-                      <Badge>{i.record.classification.department}</Badge>
-                      <Badge tone="plain">
-                        {i.record.classification.doc_type}
-                      </Badge>
-                    </>
-                  )}
-                </span>
-              </li>
+                item={i}
+                job={i.doc_id ? jobsById[i.doc_id] : null}
+                events={activity?.events || []}
+                logOpen={openLog === i.key}
+                onToggleLog={() => setOpenLog(openLog === i.key ? null : i.key)}
+                hasActivity={!!activity}
+              />
             ))}
           </ul>
+        </SectionCard>
+      )}
+
+      {activity && (
+        <SectionCard
+          flush
+          className="mt-6"
+          title="Live log"
+          description="Uploads, inbox pick-ups and every pipeline step, as they happen."
+          actions={
+            <span className="inline-flex items-center gap-2 text-[13px] text-ink/50">
+              <span
+                className="live-dot"
+                data-off={!activity.connected}
+                data-busy={activity.busy}
+              />
+              {!activity.connected
+                ? "Reconnecting…"
+                : activity.busy
+                  ? "Processing"
+                  : "Idle"}
+            </span>
+          }
+        >
+          <LogConsole
+            events={pipelineEvents}
+            filenames={filenames}
+            height="20rem"
+            emptyText="Waiting for activity. Drop a file above to see each step logged here."
+          />
         </SectionCard>
       )}
 
@@ -250,5 +353,95 @@ export default function UploadScreen() {
         </SectionCard>
       )}
     </div>
+  );
+}
+
+function UploadRow({ item: i, job, events, logOpen, onToggleLog, hasActivity }) {
+  let status;
+  if (i.phase === "uploading")
+    status = (
+      <span className="text-ink/55">
+        Uploading {Math.round((i.progress || 0) * 100)}%
+      </span>
+    );
+  else if (i.phase === "error")
+    status = <span className="text-danger">Failed: {i.error || "unknown error"}</span>;
+  else if (i.phase === "ready" && (i.reused || job?.reused))
+    status = <span className="text-ink/55">Already in the archive</span>;
+  else if (i.phase === "ready")
+    status = (
+      <span className="text-ink/55">
+        Ready{job?.elapsed_ms ? ` in ${fmtMs(job.elapsed_ms)}` : ""}
+      </span>
+    );
+  else if (job?.status === "queued")
+    status = (
+      <span className="text-accent">
+        {job.queue_position > 1
+          ? `Queued, ${job.queue_position - 1} ahead`
+          : "Queued, next up"}
+      </span>
+    );
+  else
+    status = (
+      <span className="text-accent">
+        {STAGE_TEXT[job?.stage] || "Processing"}…
+      </span>
+    );
+
+  const showSteps = job && i.phase !== "uploading" && !(i.reused || job.reused);
+  const logCount = i.doc_id ? events.filter((e) => e.doc_id === i.doc_id).length : 0;
+
+  return (
+    <li className="px-5 py-4 text-sm sm:px-6">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="truncate text-ink/90">{i.filename}</div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[13px]">
+            <span className="text-ink/40">{fmtSize(i.size)}</span>
+            {status}
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {i.record?.kind === "cad" && <Badge tone="amber">CAD drawing, catalogued</Badge>}
+          {i.record?.kind === "document" && (
+            <>
+              <Badge>{i.record.classification.department}</Badge>
+              <Badge tone="plain">{i.record.classification.doc_type}</Badge>
+            </>
+          )}
+          {hasActivity && logCount > 0 && (
+            <button
+              onClick={onToggleLog}
+              aria-expanded={logOpen}
+              className="btn btn-quiet btn-sm ml-1"
+            >
+              {logOpen ? "Hide log" : `Log (${logCount})`}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {i.phase === "uploading" && (
+        <div className="mt-3 h-[3px] overflow-hidden rounded-full bg-ink/8">
+          <div
+            className="h-full rounded-full bg-brand transition-[width] duration-200"
+            style={{ width: `${Math.round((i.progress || 0) * 100)}%` }}
+          />
+        </div>
+      )}
+
+      {showSteps && (
+        <div className="mt-4 max-w-2xl">
+          <PipelineSteps job={job} />
+        </div>
+      )}
+
+      {logOpen && (
+        <div className="mt-4 overflow-hidden rounded-lg border border-line">
+          <LogConsole events={events} docId={i.doc_id} compact height="14rem" />
+        </div>
+      )}
+    </li>
   );
 }

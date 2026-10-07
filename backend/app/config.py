@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     # turn it on only if a harder task ever justifies the cost.
     llm_think: bool = False
 
+    # Write the activity log to data/kmrl.log as well as the live view.
+    log_file: bool = True
+
+    # Load Docling and the LLM at startup, not on the first upload. Costs
+    # ~5 GB of RAM from launch instead of from first use; turn off when
+    # running the API only for search.
+    warm_pipeline: bool = True
+
     # Inference backend: "ollama" (default), "mlx", or "openai".
     #   ollama — local HTTP daemon; the laptop deployment
     #   mlx    — in-process Apple silicon; runs the fine-tuned LoRA adapter,

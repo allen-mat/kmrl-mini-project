@@ -5,8 +5,13 @@ embed, search) operates only on Markdown, so we write conversion logic once.
 
 CAD/engineering formats are intentionally NOT handled here — see `cad.py`.
 """
+import time
 from functools import lru_cache
 from pathlib import Path
+
+from app import activity
+
+log = activity.get_logger("convert")
 
 # Extensions we treat as CAD/engineering assets (catalogue, never convert).
 CAD_EXTENSIONS = {".dwg", ".dxf", ".dgn", ".step", ".stp", ".iges", ".igs"}
@@ -17,6 +22,9 @@ TEXT_DOC_EXTENSIONS = {
     ".html", ".htm", ".md", ".txt", ".eml", ".msg",
 }
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tiff", ".bmp"}
+
+# Read as-is; no converter adds anything to these.
+PLAIN_TEXT_EXTENSIONS = {".md", ".txt"}
 
 
 def is_cad(path: Path) -> bool:
@@ -41,7 +49,21 @@ def to_markdown(path: Path) -> str:
         )
 
     if ext in IMAGE_EXTENSIONS:
+        log.info("%s is an image — running OCR (%s)", path.name,
+                 _ocr_langs())
         return _ocr_image(path)
+
+    if ext in PLAIN_TEXT_EXTENSIONS:
+        # Plain UTF-8 text is already Markdown-shaped: reading it directly
+        # skips the converter stack. Other encodings (legacy Windows-1252
+        # exports) go through MarkItDown, which detects the charset.
+        try:
+            text = path.read_text(encoding="utf-8")
+            log.info("Read %s as plain text (%s chars)", path.name,
+                     f"{len(text):,}")
+            return text
+        except UnicodeDecodeError:
+            pass
 
     if ext in TEXT_DOC_EXTENSIONS:
         return _convert_document(path)
@@ -56,32 +78,63 @@ def _docling():
     every upload was the single biggest ingestion cost."""
     from docling.document_converter import DocumentConverter
 
-    return DocumentConverter()
+    t0 = time.perf_counter()
+    conv = DocumentConverter()
+    try:
+        # The PDF pipeline (layout + table models) is built lazily on the
+        # first convert; build it now so that cost lands on startup warm-up.
+        from docling.datamodel.base_models import InputFormat
+        conv.initialize_pipeline(InputFormat.PDF)
+    except Exception as e:
+        log.debug("Docling PDF pipeline pre-load skipped: %s", e)
+    log.info("Docling converter loaded in %.1fs", time.perf_counter() - t0)
+    return conv
+
+
+def _ocr_langs() -> str:
+    from app.config import settings
+    return settings.ocr_languages
 
 
 def _convert_document(path: Path) -> str:
     """Use Docling first; fall back to MarkItDown; then PyMuPDF for PDFs."""
+    t0 = time.perf_counter()
     try:
         result = _docling().convert(str(path))
         md = result.document.export_to_markdown()
         if md.strip():
+            pages = len(getattr(result.document, "pages", {}) or {})
+            log.info("Docling converted %s%s → %s chars in %.1fs", path.name,
+                     f" ({pages} page{'s' if pages != 1 else ''})"
+                     if pages else "", f"{len(md):,}",
+                     time.perf_counter() - t0)
             return md
-    except Exception:
-        pass  # fall through to alternatives
+        log.info("Docling found no text in %s — trying fallbacks", path.name)
+    except Exception as e:
+        log.warning("Docling could not read %s (%s) — trying MarkItDown",
+                    path.name, e)
 
     try:
         from markitdown import MarkItDown
 
-        return MarkItDown().convert(str(path)).text_content
-    except Exception:
-        pass
+        md = MarkItDown().convert(str(path)).text_content
+        if md.strip():
+            log.info("MarkItDown converted %s → %s chars", path.name,
+                     f"{len(md):,}")
+            return md
+    except Exception as e:
+        log.warning("MarkItDown could not read %s (%s)", path.name, e)
 
     # Last resort for PDFs: raw text via PyMuPDF (may be empty for scans).
     if path.suffix.lower() == ".pdf":
         text = _pdf_text(path)
         if not text.strip():
             # Scanned PDF with no text layer -> OCR each page.
+            log.info("%s has no text layer — OCR page by page (%s)",
+                     path.name, _ocr_langs())
             return _ocr_pdf(path)
+        log.info("PyMuPDF extracted %s chars from %s", f"{len(text):,}",
+                 path.name)
         return text
 
     raise RuntimeError(f"All converters failed for {path.name}")
@@ -103,10 +156,12 @@ def _ocr_pdf(path: Path) -> str:
     doc = fitz.open(str(path))
     pages_md = []
     for i, page in enumerate(doc):
+        t0 = time.perf_counter()
         pix = page.get_pixmap(dpi=200)
         img = Image.open(io.BytesIO(pix.tobytes("png")))
-        from app.config import settings
-        text = pytesseract.image_to_string(img, lang=settings.ocr_languages)
+        text = pytesseract.image_to_string(img, lang=_ocr_langs())
+        log.info("OCR page %d/%d: %d chars in %.1fs", i + 1, len(doc),
+                 len(text.strip()), time.perf_counter() - t0)
         pages_md.append(f"## Page {i + 1}\n\n{text}")
     return "\n\n".join(pages_md)
 
@@ -115,6 +170,9 @@ def _ocr_image(path: Path) -> str:
     import pytesseract
     from PIL import Image
 
-    from app.config import settings
-    return pytesseract.image_to_string(Image.open(str(path)),
-                                       lang=settings.ocr_languages)
+    t0 = time.perf_counter()
+    text = pytesseract.image_to_string(Image.open(str(path)),
+                                       lang=_ocr_langs())
+    log.info("OCR recovered %s chars in %.1fs", f"{len(text.strip()):,}",
+             time.perf_counter() - t0)
+    return text
