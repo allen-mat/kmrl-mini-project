@@ -10,9 +10,9 @@ const PARALLEL_UPLOADS = 3;
 const STAGE_TEXT = {
   queued: "Waiting its turn",
   convert: "Reading the file",
-  classify: "Classifying",
-  summarize: "Summarizing",
   index: "Indexing for search",
+  classify: "Classifying",
+  summarize: "Writing the summary",
 };
 
 // The upload endpoint returns immediately; the full record arrives later via
@@ -118,7 +118,9 @@ export default function UploadScreen() {
       const job = jobsById[i.doc_id];
       if (job?.status === "error")
         patch(i.key, { phase: "error", error: job.error });
-      else if (job?.status === "ready") patch(i.key, { phase: "ready" });
+      // searchable as soon as it is indexed; the summary follows
+      else if (job?.status === "ready" || job?.status === "enriching")
+        patch(i.key, { phase: "ready" });
     }
     const unfollowed = (i) =>
       i.phase === "processing" && (!live || !jobsById[i.doc_id]);
@@ -139,24 +141,45 @@ export default function UploadScreen() {
     return () => clearInterval(t);
   }, [items, jobsById, activity?.connected]);
 
-  // Fetch each finished document's record once, for the badges and summary.
+  // Fetch each ready document's record, again once it is classified (for
+  // the badges) and once more when its summary has been written.
   useEffect(() => {
     for (const i of items) {
-      if (i.phase !== "ready" || i.record || i.fetching) continue;
+      if (i.phase !== "ready" || i.fetching) continue;
+      const job = jobsById[i.doc_id];
+      const summarized = job?.status !== "enriching";
+      const classified = summarized || job?.stages?.classify?.ms != null;
+      const need =
+        !i.record ||
+        (i.record.kind !== "cad" &&
+          ((classified && !i.record.classification?.department) ||
+            (summarized && !i.recordFinal)));
+      if (!need) continue;
       patch(i.key, { fetching: true });
       api
         .document(i.doc_id)
-        .then((doc) => patch(i.key, { record: toRecord(doc) }))
+        .then((doc) =>
+          patch(i.key, {
+            record: toRecord(doc),
+            recordFinal: summarized,
+            fetching: false,
+          })
+        )
         .catch(() => {}); // badges are a nicety; the row already says Ready
     }
-  }, [items]);
+  }, [items, jobsById]);
 
   const inFlight = items.filter(
     (i) => i.phase === "uploading" || i.phase === "processing"
   ).length;
   const ready = items.filter((i) => i.phase === "ready").length;
   const failed = items.filter((i) => i.phase === "error").length;
-  const record = items.find((i) => i.record)?.record ?? null;
+  const summarizing = items.filter(
+    (i) => i.phase === "ready" && jobsById[i.doc_id]?.status === "enriching"
+  ).length;
+  const record =
+    items.find((i) => i.record && (i.record.kind === "cad" || i.record.summary.summary))
+      ?.record ?? null;
 
   const filenames = useMemo(() => {
     const m = {};
@@ -178,9 +201,10 @@ export default function UploadScreen() {
   return (
     <div>
       <PageHeader title="Upload">
-        Files are accepted straight away. Reading, classifying, summarizing and
-        indexing run in the background on this machine. Each file shows which
-        step it is on, and the log below shows every step as it happens.
+        Files are accepted straight away and processed in the background on
+        this machine. Each one is searchable and askable as soon as it is
+        read, usually within seconds even for long reports; its labels,
+        summary and deadlines follow.
       </PageHeader>
 
       <div
@@ -247,8 +271,13 @@ export default function UploadScreen() {
           actions={
             <span className="flex items-center gap-3 text-[13px] text-ink/50">
               <span>
-                {ready} of {items.length} done
+                {ready} of {items.length} searchable
               </span>
+              {summarizing > 0 && (
+                <span className="text-ink/45">
+                  {summarizing} summar{summarizing === 1 ? "y" : "ies"} in progress
+                </span>
+              )}
               {failed > 0 && <span className="text-danger">{failed} failed</span>}
               {inFlight > 0 && (
                 <span className="inline-flex items-center gap-1.5 text-accent">
@@ -368,10 +397,26 @@ function UploadRow({ item: i, job, events, logOpen, onToggleLog, hasActivity }) 
     status = <span className="text-danger">Failed: {i.error || "unknown error"}</span>;
   else if (i.phase === "ready" && (i.reused || job?.reused))
     status = <span className="text-ink/55">Already in the archive</span>;
+  else if (i.phase === "ready" && job?.status === "enriching")
+    status = (
+      <span className="text-ink/55">
+        Searchable{job.usable_ms ? ` in ${fmtMs(job.usable_ms)}` : ""}
+        <span className="text-accent">
+          {" · "}
+          {job.stage === "summarize"
+            ? "writing the summary…"
+            : job.stages?.classify?.ms != null
+              ? "summary queued"
+              : "classifying…"}
+        </span>
+      </span>
+    );
   else if (i.phase === "ready")
     status = (
       <span className="text-ink/55">
-        Ready{job?.elapsed_ms ? ` in ${fmtMs(job.elapsed_ms)}` : ""}
+        Ready
+        {job?.usable_ms ? `, searchable in ${fmtMs(job.usable_ms)}` : ""}
+        {job?.elapsed_ms ? `, summary done at ${fmtMs(job.elapsed_ms)}` : ""}
       </span>
     );
   else if (job?.status === "queued")
@@ -404,7 +449,7 @@ function UploadRow({ item: i, job, events, logOpen, onToggleLog, hasActivity }) 
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           {i.record?.kind === "cad" && <Badge tone="amber">CAD drawing, catalogued</Badge>}
-          {i.record?.kind === "document" && (
+          {i.record?.kind === "document" && i.record.classification.department && (
             <>
               <Badge>{i.record.classification.department}</Badge>
               <Badge tone="plain">{i.record.classification.doc_type}</Badge>

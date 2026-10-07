@@ -25,7 +25,8 @@ def _jobs_payload() -> dict:
     return {
         "jobs": jobs,
         "busy": process.WORK_LOCK.locked(),
-        "active": sum(1 for j in jobs if j["status"] in ("queued", "running")),
+        "active": sum(1 for j in jobs
+                      if j["status"] in ("queued", "running", "enriching")),
     }
 
 
@@ -70,7 +71,7 @@ async def stream(request: Request, after: int = Query(0, ge=0),
                 idle = 0.0
             # jobs: on every change, and every 2s while something runs so
             # elapsed times keep ticking
-            busy = any(j["status"] in ("queued", "running")
+            busy = any(j["status"] in ("queued", "running", "enriching")
                        for j in activity.jobs())
             if activity.jobs_version() != jobs_seen or (busy and idle >= 2):
                 jobs_seen = activity.jobs_version()

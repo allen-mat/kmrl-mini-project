@@ -94,11 +94,30 @@ class Settings(BaseSettings):
     #   brew install tesseract-lang   then KMRL_OCR_LANGUAGES=eng+mal
     ocr_languages: str = "eng"
 
+    # Summaries of long documents. "fast": pick the most representative
+    # passages (opening, closing, deadline-bearing, and a spread across the
+    # document by embedding) and summarize them in ONE model call — about
+    # 25s whatever the length. "thorough": summarize every section and then
+    # combine them — reads everything, but one call per ~6,000 characters
+    # (a 95-page report: ~29 calls, several minutes).
+    summary_mode: str = "fast"
+
+    # PDFs with at least this many pages skip Docling (layout models, ~0.25s
+    # a page) for a direct text-layer read (~0.01s a page); scanned ones are
+    # OCR'd in parallel. Shorter PDFs keep Docling's table handling.
+    fast_pdf_min_pages: int = 6
+
     # Cross-encoder reranker for search/ask retrieval (local model, ~1 GB
     # download on first use). A cross-encoder reads query+chunk together and
     # is the single biggest retrieval-quality lever we have. Set
     # KMRL_RERANKER_MODEL="" to disable (lexical hybrid only).
     reranker_model: str = "BAAI/bge-reranker-base"
+
+    # How much of each passage the reranker reads, in tokens. Cost is
+    # roughly linear in this. On the search eval, 256 scored the same as
+    # 512 or better (hit@1 95.2% vs 90.5%, MRR 0.976 vs 0.952) and, with
+    # half precision on Apple GPU, cut rerank time 591 -> 364 ms.
+    reranker_max_tokens: int = 256
 
     # Known KMRL departments / doc types (used by the classifier).
     # Expand these as you learn the real taxonomy.

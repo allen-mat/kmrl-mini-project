@@ -31,7 +31,10 @@ export default function ActivityScreen() {
 
   const processed = jobs.filter((j) => j.status === "ready" && !j.reused);
   const failed = jobs.filter((j) => j.status === "error");
-  const typical = median(processed.map((j) => j.elapsed_ms));
+  const typical = median(
+    jobs.filter((j) => j.usable_ms && !j.reused).map((j) => j.usable_ms)
+  );
+  const typicalFull = median(processed.map((j) => j.elapsed_ms));
   const warnings = events.filter((e) => e.level === "warning" || e.level === "error").length;
   const visibleJobs = showAll ? jobs : jobs.slice(0, 6);
 
@@ -85,8 +88,10 @@ export default function ActivityScreen() {
           { value: processed.length, label: "Processed since start" },
           {
             value: typical ? fmtMs(typical) : "–",
-            label: "Typical time per document",
-            meta: "median, mostly local LLM time",
+            label: "Typical time to searchable",
+            meta: typicalFull
+              ? `summary done by ${fmtMs(typicalFull)} (median)`
+              : "median",
           },
           {
             value: failed.length + (warnings ? ` / ${warnings}` : ""),
@@ -99,7 +104,7 @@ export default function ActivityScreen() {
       <SectionCard
         flush
         title="Pipeline"
-        description="Uploads, inbox pick-ups and organizer runs. One document is processed at a time; the rest wait their turn."
+        description="Uploads, inbox pick-ups and organizer runs. The model works on one thing at a time: classifying new files comes first, summaries fill in after."
         actions={
           jobs.length > 6 && (
             <button className="btn btn-quiet btn-sm" onClick={() => setShowAll(!showAll)}>
@@ -128,8 +133,14 @@ export default function ActivityScreen() {
                     <span className="text-danger">failed</span>
                   ) : j.reused ? (
                     "already in archive"
+                  ) : j.status === "enriching" ? (
+                    <span className="text-accent">
+                      searchable in {fmtMs(j.usable_ms)}, writing summary
+                    </span>
                   ) : j.status === "ready" ? (
-                    fmtMs(j.elapsed_ms)
+                    j.usable_ms
+                      ? `searchable in ${fmtMs(j.usable_ms)}, done in ${fmtMs(j.elapsed_ms)}`
+                      : fmtMs(j.elapsed_ms)
                   ) : j.status === "queued" ? (
                     <span className="text-accent">queued #{j.queue_position}</span>
                   ) : (

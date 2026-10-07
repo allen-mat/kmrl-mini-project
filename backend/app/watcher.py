@@ -27,10 +27,10 @@ def _candidates(inbox: Path) -> list[Path]:
 
 
 def _process_locked(f: Path, doc_id: str) -> dict:
-    from app.pipeline.process import WORK_LOCK, process_file
+    from app.pipeline.process import process_file
 
-    with WORK_LOCK:                 # same queue as uploads and the organizer
-        return process_file(f)
+    # same pipeline queue as uploads and the organizer
+    return process_file(f, wait="searchable")
 
 
 async def watch_inbox() -> None:

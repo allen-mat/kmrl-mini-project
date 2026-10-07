@@ -176,6 +176,17 @@ def index_document(doc_id: str, text: str, metadata: dict) -> int:
     return len(chunks)
 
 
+def doc_chunks(doc_id: str) -> list[dict]:
+    """A document's chunks in order: {i, text (no header), embedding}."""
+    got = _collection().get(where={"doc_id": doc_id},
+                            include=["documents", "metadatas", "embeddings"])
+    rows = [{"i": m.get("chunk", 0), "text": strip_header(d),
+             "embedding": list(e)}
+            for d, m, e in zip(got["documents"], got["metadatas"],
+                               got["embeddings"])]
+    return sorted(rows, key=lambda r: r["i"])
+
+
 def update_doc_metadata(doc_id: str, updates: dict) -> int:
     """Patch metadata on every chunk of a document (e.g. after a human
     corrects its labels), so search filters see the fix. Returns chunk count."""
@@ -225,10 +236,11 @@ def search(query: str, k: int = 5, department: str | None = None,
 
     space = _space(col)
     hits = []
-    for doc, meta, dist in zip(
-        res["documents"][0], res["metadatas"][0], res["distances"][0]
+    for cid, doc, meta, dist in zip(
+        res["ids"][0], res["documents"][0], res["metadatas"][0],
+        res["distances"][0]
     ):
-        hits.append({"text": doc, "metadata": meta,
+        hits.append({"id": cid, "text": doc, "metadata": meta,
                      "distance": _to_cos_dist(dist, space)})
     return hits
 
@@ -313,7 +325,21 @@ def _duplicate_pairs(doc_vecs: dict[str, list[float]],
     return pairs
 
 
+_DUP_CACHE: dict = {}
+
+
 def find_duplicates(threshold: float = 0.9) -> list[dict]:
+    """Cached on (index version, threshold): the pairwise pass pulls every
+    embedding in the store, and the Documents screen asks on each visit
+    although the answer only changes when the index does."""
+    key = (index_version(), threshold)
+    if key not in _DUP_CACHE:
+        _DUP_CACHE.clear()
+        _DUP_CACHE[key] = _find_duplicates(threshold)
+    return [dict(p) for p in _DUP_CACHE[key]]
+
+
+def _find_duplicates(threshold: float = 0.9) -> list[dict]:
     """Likely duplicate / near-duplicate document pairs across the archive.
 
     A messy archive accumulates re-uploads, scans of the same circular, and

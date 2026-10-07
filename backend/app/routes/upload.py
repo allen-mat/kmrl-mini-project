@@ -16,7 +16,7 @@ from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 
 from app import activity, auth, store
 from app.pipeline import convert
-from app.pipeline.process import WORK_LOCK, _doc_id, process_file
+from app.pipeline.process import _doc_id, process_file
 
 router = APIRouter(prefix="/upload", tags=["upload"])
 log = activity.get_logger("upload")
@@ -24,14 +24,12 @@ log = activity.get_logger("upload")
 SUPPORTED = (convert.CAD_EXTENSIONS | convert.TEXT_DOC_EXTENSIONS
              | convert.IMAGE_EXTENSIONS)
 
-# Kept for anything that imported the old name.
-_WORK_LOCK = WORK_LOCK
-
-
 def _process_in_background(named: Path, tmp_dir: Path, doc_id: str) -> None:
+    # Reads the file in this thread (overlapping the model's work on earlier
+    # uploads), then returns once the document is searchable; its summary
+    # is filled in by the pipeline's worker afterwards.
     try:
-        with WORK_LOCK:
-            process_file(named)
+        process_file(named, wait="searchable")
     except Exception as e:
         store.mark_error(doc_id, str(e))
     finally:
@@ -70,7 +68,8 @@ async def upload(background: BackgroundTasks,
         raise
 
     existing = store.get_document_summary(doc_id)
-    if existing and existing["status"] == "ready" and existing["chunks"]:
+    if (existing and existing["status"] == "ready" and existing["chunks"]
+            and (existing["department"] or existing["kind"] == "cad")):
         shutil.rmtree(tmp_dir, ignore_errors=True)
         log.info("%s is already in the archive (same content as %s) — "
                  "nothing to do", safe_name, existing["filename"],
@@ -83,6 +82,7 @@ async def upload(background: BackgroundTasks,
                        size=len(data))
     ahead = sum(1 for j in activity.jobs()
                 if j["status"] in ("queued", "running") and j["doc_id"] != doc_id)
+    # (documents whose summary is still being written don't hold this one up)
     log.info("Received %s (%s) from %s — queued%s", safe_name,
              _size(len(data)), user["username"],
              f", {ahead} ahead of it" if ahead else "",

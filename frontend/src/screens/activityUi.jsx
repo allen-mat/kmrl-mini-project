@@ -2,18 +2,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fmtMs, useNow } from "../activityState";
 
+// A document is indexed — searchable, askable — straight after it is read;
+// the model then classifies it and writes its summary (backend
+// pipeline/process.py).
 const STEPS = [
   ["queued", "Queued"],
   ["convert", "Read"],
+  ["index", "Searchable"],
   ["classify", "Classify"],
-  ["summarize", "Summarize"],
-  ["index", "Index"],
+  ["summarize", "Summary"],
 ];
 
 // One row of stations for a document moving through the pipeline. Finished
 // stages show their time; the current one pulses and counts up.
 export function PipelineSteps({ job }) {
-  const live = job.status === "queued" || job.status === "running";
+  const live = ["queued", "running", "enriching"].includes(job.status);
   const now = useNow(live);
   const order = STEPS.map(([id]) => id);
   const currentIdx = order.indexOf(job.stage);
@@ -64,6 +67,11 @@ function lastStartedIdx(job, order) {
 }
 
 const LEVELS = ["debug", "info", "warning", "error"];
+
+// Lines actually put in the DOM. The feed keeps 1,500 for filtering; drawing
+// all of them on every update (several a second during an upload) is what
+// makes a log view stutter.
+const RENDER_LIMIT = 400;
 const LEVEL_TONE = {
   debug: "text-ink/38",
   info: "text-ink/78",
@@ -191,7 +199,13 @@ export function LogConsole({
           {shown.length === 0 && (
             <div className="px-1 py-2 text-ink/38">{emptyText}</div>
           )}
-          {shown.map((e) => (
+          {shown.length > RENDER_LIMIT && (
+            <div className="px-1 pb-2 text-ink/38">
+              {shown.length - RENDER_LIMIT} earlier lines hidden. Filter, or
+              download the log file for the full history.
+            </div>
+          )}
+          {shown.slice(-RENDER_LIMIT).map((e) => (
             <div key={e.id} className={`logline ${LEVEL_TONE[e.level] || ""}`}>
               <span className="text-ink/32">{time(e.ts)}</span>
               <span className="logsrc">{e.source}</span>

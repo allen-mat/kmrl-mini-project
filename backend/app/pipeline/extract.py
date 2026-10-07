@@ -7,7 +7,12 @@ arithmetic (Malayalam block U+0D00–U+0D7F): free, and it makes the bilingual
 reality of a Kerala archive visible in the UI even before a multilingual
 embedder is switched on.
 """
+import re
+
 from app.pipeline.llm import chat_json
+
+# KMRL/OPS/CIR/2026/063, KMRL-SAF-CIR-2026-014, TND-PRC-09/2026 ...
+_REF = re.compile(r"\b[A-Z][A-Z0-9]{1,9}(?:[/-][A-Z0-9]{1,10}){2,6}\b")
 
 _SYSTEM = (
     "You extract structured metadata from internal KMRL documents. "
@@ -47,6 +52,19 @@ def clean_entities(raw: dict) -> dict:
             else:
                 out[key] = [str(v)[:80] for v in val if v][:10]
     return out
+
+
+def harvest_refs(text: str, limit: int = 10) -> list[str]:
+    """Reference codes found anywhere in the text, by pattern — free, and it
+    covers the parts of a long document the model never read."""
+    seen: dict[str, None] = {}
+    for m in _REF.finditer(text):
+        ref = m.group(0)
+        if any(ch.isdigit() for ch in ref):
+            seen.setdefault(ref, None)
+        if len(seen) >= limit:
+            break
+    return list(seen)
 
 
 def extract_entities(markdown: str) -> dict:

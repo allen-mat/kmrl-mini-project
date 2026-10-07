@@ -108,6 +108,29 @@ def save_document(doc_id: str, filename: str, classification: dict,
         )
 
 
+def set_classification(doc_id: str, classification: dict) -> None:
+    """Model labels for a record that was saved before it was classified."""
+    with _conn() as c:
+        c.execute("UPDATE documents SET department = ?, doc_type = ?, "
+                  "date = ?, subject = ?, confidence = ? WHERE doc_id = ?",
+                  (classification.get("department"),
+                   classification.get("doc_type"),
+                   classification.get("date"), classification.get("subject"),
+                   classification.get("confidence"), doc_id))
+
+
+def update_enrichment(doc_id: str, summary: dict,
+                      entities: dict | None) -> None:
+    """Fill in the summary/key points/entities of an already-ready record
+    (the pipeline's second phase)."""
+    with _conn() as c:
+        c.execute("UPDATE documents SET summary = ?, key_points = ?, "
+                  "entities = ? WHERE doc_id = ?",
+                  (summary.get("summary"),
+                   json.dumps(summary.get("key_points", [])),
+                   json.dumps(entities) if entities else None, doc_id))
+
+
 def save_pending(doc_id: str, filename: str) -> None:
     """Placeholder row while the pipeline runs in the background, so the UI
     can show the upload immediately and poll it until it's ready."""

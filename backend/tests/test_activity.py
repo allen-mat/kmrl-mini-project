@@ -25,13 +25,13 @@ def stub_pipeline(monkeypatch):
 
     calls = {"classify": 0, "summarize": 0, "index": 0}
 
-    def fake_classify(md):
+    def fake_classify(md, trace=None):
         calls["classify"] += 1
         return {"department": "Safety", "doc_type": "Circular",
                 "date": "2026-05-01", "subject": "psd checks",
                 "confidence": 0.9}
 
-    def fake_summarize(md):
+    def fake_summarize(md, followup=None, **kw):
         calls["summarize"] += 1
         return ({"summary": "About PSDs.", "key_points": ["a", "b"]},
                 {"deadlines": [], "reference_numbers": ["KMRL/1"]})
@@ -101,12 +101,13 @@ def test_process_file_reuses_a_finished_record(tmp_store, stub_pipeline,
     f.write_text("Platform screen doors must be checked weekly.")
     first = process_file(f)
     assert first["classification"]["department"] == "Safety"
-    assert stub_pipeline == {"classify": 1, "summarize": 1, "index": 1}
+    # indexed when read, re-embedded with its labels once classified
+    assert stub_pipeline == {"classify": 1, "summarize": 1, "index": 2}
 
     again = process_file(f)                 # same bytes: no model calls
     assert again["reused"] is True
     assert again["classification"]["department"] == "Safety"
-    assert stub_pipeline == {"classify": 1, "summarize": 1, "index": 1}
+    assert stub_pipeline == {"classify": 1, "summarize": 1, "index": 2}
 
     process_file(f, force=True)             # unless asked to
     assert stub_pipeline["classify"] == 2
@@ -187,3 +188,179 @@ def test_activity_endpoints_shapes():
     assert any(e["message"] == "endpoint check" for e in logs["events"])
     jobs = c.get("/activity/jobs").json()
     assert {"jobs", "busy", "active"} <= set(jobs)
+
+
+def test_summary_continues_the_classifier_conversation(monkeypatch):
+    """The summary is asked as the next turn after classification, with the
+    first turns byte-identical, so the server's prompt cache is reused."""
+    from app.config import settings
+    from app.pipeline import classify, summarize
+
+    monkeypatch.setattr(settings, "llm_backend", "ollama")
+    monkeypatch.setattr(settings, "llm_model", "qwen3:8b")
+    monkeypatch.setattr(settings, "llm_think", False)
+    good = {"department": "Safety", "doc_type": "Circular",
+            "date": "2026-05-01", "subject": "psd", "confidence": 0.9}
+    monkeypatch.setattr(classify, "chat_json", lambda *a, **k: dict(good))
+    sent = {}
+
+    def fake_messages(messages, temperature=0.2, json_mode=False, schema=None):
+        sent["messages"] = messages
+        return ('{"summary": "About doors.", "key_points": ["a"], '
+                '"entities": {"deadlines": [{"date": "2026-06-01", '
+                '"what": "inspect"}]}}')
+
+    monkeypatch.setattr(summarize, "chat_messages", fake_messages)
+    md = "Platform screen doors must be checked weekly."
+    trace = {}
+    classify.classify(md, trace=trace)
+    summary, entities = summarize.summarize_and_extract(md, followup=trace)
+
+    msgs = sent["messages"]
+    assert [m["role"] for m in msgs] == ["system", "user", "assistant", "user"]
+    assert msgs[:2] == trace["messages"]          # identical prefix
+    assert summary["summary"] == "About doors."
+    assert entities["deadlines"][0]["what"] == "inspect"
+
+
+def test_long_documents_do_not_use_the_followup(monkeypatch):
+    """The classifier only saw an excerpt, so its conversation can't stand
+    in for the full text."""
+    from app.config import settings
+    from app.pipeline import summarize
+
+    monkeypatch.setattr(settings, "llm_backend", "ollama")
+    called = []
+    monkeypatch.setattr(summarize, "chat_messages",
+                        lambda *a, **k: called.append(1) or "{}")
+    monkeypatch.setattr(summarize, "_combined_pass",
+                        lambda text, **k: ({"summary": "s", "key_points": []},
+                                           {}))
+    trace = {"messages": [{"role": "user", "content": "x"}], "reply": "{}"}
+    summarize.summarize_and_extract("word " * 1200, followup=trace)  # 6k chars
+    assert called == []
+
+
+def test_ask_context_keeps_top_passages_and_drops_irrelevant(monkeypatch):
+    from app.config import settings
+    from app.routes import ask
+
+    monkeypatch.setattr(settings, "reranker_model", "x")
+    hits = [{"score": s} for s in (0.9, 0.001, 0.0005, 0.3, 0.001, 0.0)]
+    kept = ask._prune(hits)
+    assert [h["score"] for h in kept] == [0.9, 0.001, 0.0005, 0.3]
+    monkeypatch.setattr(settings, "reranker_model", "")
+    assert ask._prune(hits) == hits
+
+
+def test_phase1_work_jumps_ahead_of_pending_summaries():
+    """A new upload's classification runs before earlier files' summaries."""
+    import threading
+
+    from app.pipeline import process
+
+    gate, order = threading.Event(), []
+    blocker = process._submit(process._PHASE1, gate.wait)  # occupy worker
+    s = process._submit(process._PHASE2, lambda: order.append("summary"))
+    c = process._submit(process._PHASE1, lambda: order.append("classify"))
+    gate.set()
+    for f in (blocker, s, c):
+        f.result(timeout=5)
+    assert order == ["classify", "summary"]
+
+
+def test_document_is_ready_before_its_summary(tmp_store, stub_pipeline,
+                                              tmp_path, monkeypatch):
+    import threading
+
+    from app.pipeline import process, summarize
+
+    release = threading.Event()
+    real = summarize.summarize_and_extract
+
+    def slow_summary(md, followup=None, **kw):
+        release.wait(5)
+        return real(md, followup)
+
+    monkeypatch.setattr(summarize, "summarize_and_extract", slow_summary)
+    f = tmp_path / "early.txt"
+    f.write_text("Track inspection circular.")
+    rec = process.process_file(f, wait="searchable")
+    doc = tmp_store.get_document(rec["doc_id"])
+    assert doc["status"] == "ready" and doc["chunks"] == 2   # searchable
+    assert doc["summary"] is None                      # not yet
+    release.set()
+    import time
+    deadline = time.time() + 5
+    while (tmp_store.get_document(rec["doc_id"])["summary"] is None
+           and time.time() < deadline):
+        time.sleep(0.02)
+    assert tmp_store.get_document(rec["doc_id"])["summary"] == "About PSDs."
+
+
+def test_select_passages_keeps_ends_deadlines_and_order():
+    from app.pipeline import summarize
+
+    chunks = [{"i": i, "text": f"passage {i} " + "x" * 900,
+               "embedding": [1.0, float(i % 3), float(i % 5)]}
+              for i in range(30)]
+    chunks[17]["text"] = "Bids must be submitted by 15/03/2026. " + "y" * 900
+    chosen = summarize._select_passages(chunks)
+    idx = [c["i"] for c in chosen]
+    assert idx[0] == 0 and idx[-1] == 29          # opening and closing
+    assert 17 in idx                              # the deadline passage
+    assert idx == sorted(idx)                     # reading order
+    assert len(idx) < 30                          # a selection, not all
+    total = sum(min(len(c["text"]), summarize._EXCERPT_CHARS) for c in chosen)
+    assert total <= summarize._FAST_BUDGET + summarize._EXCERPT_CHARS
+
+
+def test_harvest_refs_finds_codes_not_dates():
+    from app.pipeline.extract import harvest_refs
+
+    text = ("See KMRL/OPS/CIR/2026/063 and KMRL-SAF-CIR-2026-014; dated "
+            "2026-03-15. Also KMRL/OPS/CIR/2026/063 again and ABC-DEF-GHI.")
+    assert harvest_refs(text) == ["KMRL/OPS/CIR/2026/063",
+                                  "KMRL-SAF-CIR-2026-014"]
+
+
+def test_long_pdfs_take_the_fast_reader(tmp_path, monkeypatch):
+    import pymupdf
+
+    from app.config import settings
+    from app.pipeline import convert
+
+    pdf = pymupdf.open()
+    for n in range(8):
+        page = pdf.new_page()
+        page.insert_text((72, 80), f"Section {n + 1}", fontsize=20)
+        page.insert_text((72, 120), f"Body text for section {n + 1} about "
+                         "platform screen doors and their inspection.",
+                         fontsize=10)
+    path = tmp_path / "long.pdf"
+    pdf.save(path)
+
+    def no_docling():
+        raise AssertionError("Docling should not run for a long PDF")
+
+    monkeypatch.setattr(convert, "_docling", no_docling)
+    monkeypatch.setattr(settings, "fast_pdf_min_pages", 6)
+    md = convert.to_markdown(path)
+    assert "# Section 1" in md and "# Section 8" in md
+    assert "platform screen doors" in md
+
+
+def test_pending_summaries_wait_while_someone_is_asking():
+    import time
+
+    from app.pipeline import process
+
+    order = []
+    with process.interactive():
+        s = process._submit(process._PHASE2, lambda: order.append("summary"))
+        time.sleep(0.5)
+        assert order == []                  # held while the question runs
+        process._submit(process._PHASE1,
+                        lambda: order.append("classify")).result(timeout=5)
+    s.result(timeout=5)
+    assert order[-1] == "summary"

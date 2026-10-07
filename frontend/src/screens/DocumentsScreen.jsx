@@ -227,8 +227,14 @@ export default function DocumentsScreen() {
                         {doc.language && doc.language !== "en" && (
                           <Badge tone="plain">{doc.language}</Badge>
                         )}
-                        <Badge>{doc.department}</Badge>
-                        <Badge tone="plain">{doc.doc_type}</Badge>
+                        {doc.department ? (
+                          <>
+                            <Badge>{doc.department}</Badge>
+                            <Badge tone="plain">{doc.doc_type}</Badge>
+                          </>
+                        ) : (
+                          <span className="text-xs text-accent">Classifying…</span>
+                        )}
                       </>
                     )}
                     {doc.date && (

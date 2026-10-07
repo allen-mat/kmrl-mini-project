@@ -2,16 +2,38 @@
 
     raw file
       ├─ already processed (same content hash)? -> reuse the stored record
-      ├─ CAD?  -> cad.catalogue() -> index metadata
-      └─ else  -> convert -> classify -> summarize -> index
+      ├─ CAD?  -> cad.catalogue() -> index metadata              (no LLM)
+      └─ else  -> convert -> index            -> SEARCHABLE (seconds)
+                   └─ phase 1: classify        -> labelled, filterable
+                   └─ phase 2: summary + entities -> filled in
 
-Every stage runs inside `activity.stage`, so the Upload and Activity screens
-see which step a document is on, how long each took, and every log line the
-step produced.
+Why this order. The LLM is the slow part (~5-8s to classify, ~20s to
+summarize, one request at a time), and the first things anyone does with a
+new upload — search it, ask about it — need neither. So a document is
+indexed and searchable as soon as it is read, without waiting for the
+model at all, even while the model is busy with other files. Its labels
+arrive a few seconds later and its summary after that. Classification
+always runs before pending summaries, so a batch of uploads all get
+labelled first instead of each waiting for every earlier file's summary.
+
+Three kinds of work, three places:
+  * reading and indexing (Docling/PyMuPDF/OCR, embeddings) run in the
+    caller's thread under their own lock, so the next file is read and made
+    searchable while the LLM works on the current one;
+  * all LLM work goes through ONE worker thread (the local model serves one
+    request at a time anyway) fed by a priority queue: phase 1 before
+    phase 2, then first come first served;
+  * CAD drawings never touch the LLM and finish in the caller's thread.
+
+Every stage runs inside `activity.stage`, so the Upload and Activity
+screens see which step a document is on and every log line it produced.
 """
 import hashlib
+import itertools
+import queue
 import threading
 import time
+from concurrent.futures import Future
 from pathlib import Path
 
 from app import activity, store
@@ -19,10 +41,17 @@ from app.pipeline import cad, classify, convert, embed, extract, summarize
 
 log = activity.get_logger("pipeline")
 
-# One document at a time through the heavy pipeline, whoever asked for it
-# (upload, inbox watcher, organizer): the local LLM serializes requests
-# anyway, and this keeps Docling/MLX access single-threaded.
+# Converters (Docling's models, Tesseract) run one file at a time.
+CONVERT_LOCK = threading.Lock()
+
+# Held by the LLM worker while it runs a task; /health reports it as "busy".
 WORK_LOCK = threading.Lock()
+
+_PHASE1, _PHASE2 = 0, 1
+_QUEUE: "queue.PriorityQueue" = queue.PriorityQueue()
+_SEQ = itertools.count()
+_WORKER: threading.Thread | None = None
+_WORKER_GUARD = threading.Lock()
 
 
 def _doc_id(path: Path) -> str:
@@ -45,6 +74,8 @@ def _reusable(doc_id: str) -> dict | None:
     doc = store.get_document(doc_id)
     if not doc or doc["status"] != "ready" or not doc["chunks"]:
         return None
+    if doc["kind"] != "cad" and not doc["department"]:
+        return None             # searchable but never classified: redo it
     if doc["kind"] == "cad":
         return {"doc_id": doc_id, "kind": "cad", **(doc["cad_meta"] or {})}
     return {
@@ -64,8 +95,79 @@ def _reusable(doc_id: str) -> dict | None:
     }
 
 
-def process_file(path: Path, force: bool = False) -> dict:
+# ---- the LLM worker --------------------------------------------------------
+
+def _ensure_worker() -> None:
+    global _WORKER
+    with _WORKER_GUARD:
+        if _WORKER is None or not _WORKER.is_alive():
+            _WORKER = threading.Thread(target=_work, name="llm-worker",
+                                       daemon=True)
+            _WORKER.start()
+
+
+# People waiting on the model right now (an Ask being answered). Pending
+# summaries hold off while this is non-zero, so a question asked during a
+# big upload waits for at most the one call already running, not the queue.
+_INTERACTIVE = 0
+_INTERACTIVE_LOCK = threading.Lock()
+
+
+class interactive:
+    """`with process.interactive():` around a request someone is waiting on."""
+
+    def __enter__(self):
+        global _INTERACTIVE
+        with _INTERACTIVE_LOCK:
+            _INTERACTIVE += 1
+
+    def __exit__(self, *exc):
+        global _INTERACTIVE
+        with _INTERACTIVE_LOCK:
+            _INTERACTIVE -= 1
+
+
+def _work() -> None:
+    while True:
+        prio, seq, fn, fut = _QUEUE.get()
+        if prio == _PHASE2 and _INTERACTIVE > 0:
+            # back in line (same place) so classifications can still run
+            _QUEUE.put((prio, seq, fn, fut))
+            time.sleep(0.2)
+            continue
+        if not fut.set_running_or_notify_cancel():
+            continue
+        try:
+            with WORK_LOCK:
+                fut.set_result(fn())
+        except BaseException as e:          # noqa: BLE001 — hand it back
+            fut.set_exception(e)
+
+
+def _submit(priority: int, fn) -> Future:
+    _ensure_worker()
+    fut: Future = Future()
+    _QUEUE.put((priority, next(_SEQ), fn, fut))
+    return fut
+
+
+def pending_summaries() -> int:
+    """Phase-2 tasks waiting (approximate; for status displays)."""
+    with _QUEUE.mutex:
+        return sum(1 for item in _QUEUE.queue if item[0] == _PHASE2)
+
+
+# ---- public entry point ----------------------------------------------------
+
+def process_file(path: Path, force: bool = False,
+                 wait: str = "summary") -> dict:
     """Process one file and index it. Returns a record describing the result.
+
+    `wait` says how far to block:
+      "searchable"  read + indexed (the upload route and inbox)
+      "classified"  + department/type known (the organizer needs these)
+      "summary"     + summary and entities (default; scripts and tests)
+    Whatever isn't waited for still finishes in the background.
 
     `force=True` re-runs the whole pipeline even when this content was
     already processed (use after changing a model or prompt).
@@ -80,81 +182,167 @@ def process_file(path: Path, force: bool = False) -> dict:
 
     t0 = time.perf_counter()
     try:
-        rec = _run(path, doc_id)
+        with CONVERT_LOCK:
+            if convert.is_cad(path):
+                rec = _run_cad(path, doc_id)
+                _log_ready(path, doc_id, t0)
+                activity.finish_job(doc_id)
+                return rec
+            markdown = _convert(path, doc_id)
+            language = extract.detect_language(markdown)
+            n = _index(path, doc_id, markdown, None)
+            store.save_document(doc_id, path.name, _UNCLASSIFIED,
+                                {"summary": None, "key_points": []},
+                                markdown, n, entities=None, language=language)
+        _warm_lexical_index()
+        log.info("%s searchable in %.1fs — labels and summary follow",
+                 path.name, time.perf_counter() - t0,
+                 extra={"doc_id": doc_id})
+        activity.mark_enriching(doc_id)
+        classified = _submit(
+            _PHASE1, lambda: _phase1(path, doc_id, markdown, n, t0))
     except Exception as e:
         log.error("%s failed: %s", path.name, e, exc_info=True,
                   extra={"doc_id": doc_id})
         activity.finish_job(doc_id, error=str(e))
         raise
-    log.info("%s ready in %.1fs", path.name, time.perf_counter() - t0,
-             extra={"doc_id": doc_id, "ms": (time.perf_counter() - t0) * 1000})
-    activity.finish_job(doc_id)
+
+    rec = {"doc_id": doc_id, "kind": "document", "filename": path.name,
+           "classification": None,
+           "summary": {"summary": None, "key_points": []}, "entities": None,
+           "language": language, "markdown_chars": len(markdown),
+           "chunks_indexed": n}
+    if wait == "searchable":
+        return rec
+    classification, summary_fut = classified.result()
+    rec["classification"] = classification
+    if wait == "summary":
+        rec.update(summary_fut.result())
     return rec
 
 
-def _run(path: Path, doc_id: str) -> dict:
-    if convert.is_cad(path):
-        with activity.stage(doc_id, "convert", log) as st:
-            meta = cad.catalogue(path)
-            st["note"] = "catalogued, never converted"
-            log.info("CAD drawing catalogued: %d layers, %d text annotations",
-                     len(meta.get("layers") or []),
-                     len(meta.get("text_entities") or []))
-        with activity.stage(doc_id, "index", log) as st:
-            n = embed.index_document(doc_id, meta["indexable_text"], {
-                "filename": path.name, "asset_type": "cad_drawing",
-                "department": "Engineering", "doc_type": "Drawing",
-            })
-            store.save_cad(doc_id, path.name, meta, n)
-            st["note"] = f"{n} passages"
-        return {"doc_id": doc_id, "kind": "cad", **meta}
+_UNCLASSIFIED = {"department": None, "doc_type": None, "date": None,
+                 "subject": None, "confidence": None}
 
+# Re-embed small documents after classification so the identity line each
+# chunk carries includes department/type/subject (it helps queries like
+# "safety circular"). Big ones only get the metadata update — re-embedding
+# 300 chunks would cost seconds for a marginal gain.
+_REEMBED_MAX_CHUNKS = 40
+
+
+def _index(path: Path, doc_id: str, markdown: str,
+           classification: dict | None) -> int:
+    meta = {"filename": path.name, "department": "", "doc_type": "",
+            "date": "", "subject": ""}
+    if classification:
+        meta.update({k: classification[k] or "" for k in
+                     ("department", "doc_type", "date", "subject")})
+    with activity.stage(doc_id, "index", log) as st:
+        n = embed.index_document(doc_id, markdown, meta)
+        st["note"] = f"{n} passages"
+    return n
+
+
+def _warm_lexical_index() -> None:
+    """Rebuild the BM25 index now, off the request path, so the first
+    search after an upload doesn't pay for it."""
+    def build():
+        try:
+            from app.pipeline import rank
+            rank._bm25_index()
+        except Exception as e:
+            log.debug("BM25 pre-build skipped: %s", e)
+    threading.Thread(target=build, name="bm25-warm", daemon=True).start()
+
+
+def _log_ready(path: Path, doc_id: str, t0: float) -> None:
+    ms = (time.perf_counter() - t0) * 1000
+    log.info("%s ready in %.1fs", path.name, ms / 1000,
+             extra={"doc_id": doc_id, "ms": ms})
+
+
+def _run_cad(path: Path, doc_id: str) -> dict:
+    with activity.stage(doc_id, "convert", log) as st:
+        meta = cad.catalogue(path)
+        st["note"] = "catalogued, never converted"
+        log.info("CAD drawing catalogued: %d layers, %d text annotations",
+                 len(meta.get("layers") or []),
+                 len(meta.get("text_entities") or []))
+    with activity.stage(doc_id, "index", log) as st:
+        n = embed.index_document(doc_id, meta["indexable_text"], {
+            "filename": path.name, "asset_type": "cad_drawing",
+            "department": "Engineering", "doc_type": "Drawing",
+        })
+        store.save_cad(doc_id, path.name, meta, n)
+        st["note"] = f"{n} passages"
+    return {"doc_id": doc_id, "kind": "cad", **meta}
+
+
+def _convert(path: Path, doc_id: str) -> str:
     with activity.stage(doc_id, "convert", log) as st:
         markdown = convert.to_markdown(path)
         if not markdown.strip():
             raise ValueError("no text could be extracted from this file")
         st["note"] = f"{len(markdown):,} chars"
+    return markdown
 
+
+def _phase1(path: Path, doc_id: str, markdown: str, n: int,
+            t0: float) -> tuple[dict, Future]:
+    """Classify, then put the labels on the stored record and the index."""
     with activity.stage(doc_id, "classify", log) as st:
-        classification = classify.classify(markdown)
+        trace: dict = {}
+        classification = classify.classify(markdown, trace=trace)
         st["note"] = (f"{classification['department']} · "
                       f"{classification['doc_type']}")
         log.info("Classified as %s / %s (%.0f%% confident)",
                  classification["department"], classification["doc_type"],
                  (classification.get("confidence") or 0) * 100)
+        store.set_classification(doc_id, classification)
+        if n <= _REEMBED_MAX_CHUNKS:
+            embed.index_document(doc_id, markdown, {
+                "filename": path.name,
+                "department": classification["department"],
+                "doc_type": classification["doc_type"],
+                "date": classification["date"] or "",
+                "subject": classification["subject"]})
+        else:
+            embed.update_doc_metadata(doc_id, {
+                "department": classification["department"],
+                "doc_type": classification["doc_type"],
+                "date": classification["date"] or "",
+                "subject": classification["subject"]})
+        _warm_lexical_index()
 
-    # summary + entities share one LLM call (classify stays separate: its
-    # prompt is the fine-tuned adapter's interface)
-    with activity.stage(doc_id, "summarize", log) as st:
-        summary, entities = summarize.summarize_and_extract(markdown)
-        language = extract.detect_language(markdown)
-        n_dl = len((entities or {}).get("deadlines") or [])
-        n_ref = len((entities or {}).get("reference_numbers") or [])
-        st["note"] = f"{len(summary.get('key_points') or [])} key points"
-        log.info("Summarised: %d key points, %d deadline(s), %d reference "
-                 "number(s), language %s",
-                 len(summary.get("key_points") or []), n_dl, n_ref, language)
+    _log_ready(path, doc_id, t0)
+    summary_fut = _submit(_PHASE2,
+                          lambda: _phase2(path, doc_id, markdown, trace))
+    return classification, summary_fut
 
-    with activity.stage(doc_id, "index", log) as st:
-        n = embed.index_document(doc_id, markdown, {
-            "filename": path.name,
-            "department": classification["department"],
-            "doc_type": classification["doc_type"],
-            "date": classification["date"] or "",
-            "subject": classification["subject"],
-        })
-        store.save_document(doc_id, path.name, classification, summary,
-                            markdown, n, entities=entities, language=language)
-        st["note"] = f"{n} passages"
 
-    return {
-        "doc_id": doc_id,
-        "kind": "document",
-        "filename": path.name,
-        "classification": classification,
-        "summary": summary,
-        "entities": entities,
-        "language": language,
-        "markdown_chars": len(markdown),
-        "chunks_indexed": n,
-    }
+def _phase2(path: Path, doc_id: str, markdown: str, trace: dict) -> dict:
+    """Summary + key points + entities, written onto the ready record.
+
+    Asked as a follow-up to the classification when nothing else used the
+    model in between, so the document is still in the model's cache.
+    """
+    try:
+        with activity.stage(doc_id, "summarize", log) as st:
+            summary, entities = summarize.summarize_and_extract(
+                markdown, followup=trace, doc_id=doc_id)
+            store.update_enrichment(doc_id, summary, entities)
+            n_dl = len((entities or {}).get("deadlines") or [])
+            n_ref = len((entities or {}).get("reference_numbers") or [])
+            st["note"] = f"{len(summary.get('key_points') or [])} key points"
+            log.info("Summarised: %d key points, %d deadline(s), %d "
+                     "reference number(s)",
+                     len(summary.get("key_points") or []), n_dl, n_ref)
+    except Exception as e:
+        # the document stays ready and searchable; only the summary is missing
+        log.warning("Summary for %s failed: %s", path.name, e,
+                    extra={"doc_id": doc_id})
+        activity.finish_job(doc_id)
+        return {}
+    activity.finish_job(doc_id)
+    return {"summary": summary, "entities": entities}

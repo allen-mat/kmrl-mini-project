@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from app import activity, auth
 from app.config import settings
 from app.pipeline import convert, organize
-from app.pipeline.process import WORK_LOCK, _doc_id, process_file
+from app.pipeline.process import _doc_id, process_file
 
 router = APIRouter(prefix="/organize", tags=["organize"])
 log = activity.get_logger("organize")
@@ -48,8 +48,9 @@ def _plan_folder(folder: Path, apply: bool) -> dict:
                                size=path.stat().st_size)
             log.info("[%d/%d] %s", i, len(files), path.name,
                      extra={"doc_id": doc_id})
-            with WORK_LOCK:
-                record = process_file(path)
+            # only the classification is needed to place the file;
+            # summaries are filled in after the plan comes back
+            record = process_file(path, wait="classified")
         except Exception as e:
             errors.append({"file": path.name, "error": str(e)})
             continue

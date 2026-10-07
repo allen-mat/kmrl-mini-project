@@ -97,10 +97,14 @@ def _reranker():
     if _RERANKER is None:
         from sentence_transformers import CrossEncoder
         t0 = time.perf_counter()
-        _RERANKER = embed.load_local_model(CrossEncoder,
-                                           settings.reranker_model)
-        log.info("Reranker %s loaded in %.1fs", settings.reranker_model,
-                 time.perf_counter() - t0)
+        model = embed.load_local_model(CrossEncoder, settings.reranker_model)
+        model.max_length = settings.reranker_max_tokens
+        if str(model.device).startswith(("mps", "cuda")):
+            model.model.half()        # GPU only: fp16 on CPU is slower
+        _RERANKER = model
+        log.info("Reranker %s loaded on %s in %.1fs (reads %d tokens a "
+                 "passage)", settings.reranker_model, model.device,
+                 time.perf_counter() - t0, settings.reranker_max_tokens)
     return _RERANKER
 
 
@@ -163,8 +167,8 @@ def _retrieve(query: str, k: int, department: str | None,
     # Union in lexical candidates the vector search missed entirely —
     # this is what rescues exact-identifier queries (ref numbers, amounts).
     t = time.perf_counter()
-    seen = {f"{h['metadata'].get('doc_id')}::{h['metadata'].get('chunk')}"
-            for h in hits}
+    # dedupe on the store's own chunk ids, not ids rebuilt from metadata
+    seen = {h["id"] for h in hits}
     extra = [cid for cid in _bm25_ids(query, n=10) if cid not in seen]
     if extra:
         import numpy as np
@@ -178,7 +182,7 @@ def _retrieve(query: str, k: int, department: str | None,
                 continue
             # same scale as chroma's cosine distance (vectors normalized)
             dist = 1.0 - float(q_emb @ np.asarray(ch["embedding"]))
-            hits.append({"text": ch["text"], "metadata": meta,
+            hits.append({"id": ch["id"], "text": ch["text"], "metadata": meta,
                          "distance": dist})
     timings["bm25"] = time.perf_counter() - t
 

@@ -88,17 +88,21 @@ _NO_THINK_PROMPT_MODELS = ("qwen3",)
 
 
 def _apply_no_think(messages: list[dict]) -> list[dict]:
-    """Append Qwen3's soft switch to the last user turn when thinking is off."""
+    """Append Qwen3's soft switch to every user turn when thinking is off.
+
+    Every turn, not just the last: a follow-up conversation must render its
+    earlier turns exactly as they were first sent, or the server's prompt
+    cache no longer matches and the whole prefix is read again.
+    """
     if settings.llm_think:
         return messages
     model = settings.llm_model.lower()
     if not any(fam in model for fam in _NO_THINK_PROMPT_MODELS):
         return messages
     out = [dict(m) for m in messages]
-    for m in reversed(out):
-        if m["role"] == "user":
+    for m in out:
+        if m["role"] == "user" and not m["content"].endswith("/no_think"):
             m["content"] = f"{m['content']} /no_think"
-            break
     return out
 
 
@@ -201,12 +205,28 @@ def chat(prompt: str, system: str | None = None, temperature: float = 0.2,
     if system:
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
+    return chat_messages(messages, temperature, json_mode, schema)
 
+
+def chat_messages(messages: list[dict], temperature: float = 0.2,
+                  json_mode: bool = False, schema: dict | None = None) -> str:
+    """chat() for a whole conversation (system/user/assistant turns)."""
     if settings.llm_backend == "mlx":
         return _mlx_chat(messages, temperature)
     if settings.llm_backend == "openai":
         return _openai_chat(messages, temperature, json_mode, schema)
     return _ollama_chat(messages, temperature, json_mode, schema)
+
+
+def parse_json(raw: str) -> dict:
+    """Parse a JSON reply, recovering an object wrapped in prose."""
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        start, end = raw.find("{"), raw.rfind("}")
+        if start != -1 and end != -1:
+            return json.loads(raw[start : end + 1])
+        raise
 
 
 def chat_stream(prompt: str, system: str | None = None,
@@ -316,11 +336,4 @@ def chat_json(prompt: str, system: str | None = None,
     """Convenience wrapper that parses a JSON reply, with a safe fallback."""
     raw = chat(prompt, system=system, temperature=0.0, json_mode=True,
                schema=schema)
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        # Model occasionally wraps JSON in prose; try to recover the object.
-        start, end = raw.find("{"), raw.rfind("}")
-        if start != -1 and end != -1:
-            return json.loads(raw[start : end + 1])
-        raise
+    return parse_json(raw)

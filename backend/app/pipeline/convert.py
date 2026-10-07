@@ -65,10 +65,37 @@ def to_markdown(path: Path) -> str:
         except UnicodeDecodeError:
             pass
 
+    if ext == ".pdf":
+        fast = _long_pdf(path)
+        if fast is not None:
+            return fast
+
     if ext in TEXT_DOC_EXTENSIONS:
         return _convert_document(path)
 
     raise ValueError(f"Unsupported format: {ext}")
+
+
+def _long_pdf(path: Path) -> str | None:
+    """Long PDFs skip Docling: text-layer ones are read directly, scanned
+    ones are OCR'd in parallel. Short PDFs return None and keep Docling's
+    richer layout and table handling, which costs them about a second."""
+    from app.config import settings
+    from app.pipeline import fastpdf
+
+    try:
+        pages, chars = fastpdf.profile(path)
+    except Exception as e:
+        log.warning("Could not open %s with PyMuPDF (%s)", path.name, e)
+        return None
+    if pages < settings.fast_pdf_min_pages:
+        return None
+    if chars / max(pages, 1) < fastpdf.SCANNED_CHARS_PER_PAGE:
+        log.info("%s: %d pages with no usable text layer — parallel OCR (%s)",
+                 path.name, pages, _ocr_langs())
+        return fastpdf.ocr(path, _ocr_langs())
+    md = fastpdf.to_markdown(path)
+    return md if md.strip() else None
 
 
 @lru_cache(maxsize=1)
@@ -130,9 +157,10 @@ def _convert_document(path: Path) -> str:
         text = _pdf_text(path)
         if not text.strip():
             # Scanned PDF with no text layer -> OCR each page.
-            log.info("%s has no text layer — OCR page by page (%s)",
-                     path.name, _ocr_langs())
-            return _ocr_pdf(path)
+            log.info("%s has no text layer — OCR (%s)", path.name,
+                     _ocr_langs())
+            from app.pipeline import fastpdf
+            return fastpdf.ocr(path, _ocr_langs())
         log.info("PyMuPDF extracted %s chars from %s", f"{len(text):,}",
                  path.name)
         return text
@@ -145,25 +173,6 @@ def _pdf_text(path: Path) -> str:
 
     doc = fitz.open(str(path))
     return "\n\n".join(page.get_text() for page in doc)
-
-
-def _ocr_pdf(path: Path) -> str:
-    import fitz
-    import pytesseract
-    from PIL import Image
-    import io
-
-    doc = fitz.open(str(path))
-    pages_md = []
-    for i, page in enumerate(doc):
-        t0 = time.perf_counter()
-        pix = page.get_pixmap(dpi=200)
-        img = Image.open(io.BytesIO(pix.tobytes("png")))
-        text = pytesseract.image_to_string(img, lang=_ocr_langs())
-        log.info("OCR page %d/%d: %d chars in %.1fs", i + 1, len(doc),
-                 len(text.strip()), time.perf_counter() - t0)
-        pages_md.append(f"## Page {i + 1}\n\n{text}")
-    return "\n\n".join(pages_md)
 
 
 def _ocr_image(path: Path) -> str:

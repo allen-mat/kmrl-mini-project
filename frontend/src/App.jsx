@@ -90,7 +90,9 @@ function Roundel({ size = 36 }) {
 function PipelineStatus({ onOpen }) {
   const activity = useActivity();
   if (!activity) return null;
-  const running = activity.jobs.find((j) => j.status === "running");
+  const running =
+    activity.jobs.find((j) => j.status === "running") ||
+    activity.jobs.find((j) => j.status === "enriching" && j.stage === "summarize");
   return (
     <button
       onClick={onOpen}
@@ -105,7 +107,7 @@ function PipelineStatus({ onOpen }) {
         {!activity.connected
           ? "Live feed reconnecting…"
           : running
-            ? `Processing ${running.filename}`
+            ? `${running.status === "enriching" ? "Summarizing" : "Processing"} ${running.filename}`
             : activity.active
               ? `${activity.active} queued`
               : "Pipeline idle"}

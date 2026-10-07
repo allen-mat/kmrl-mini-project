@@ -29,7 +29,7 @@ from pathlib import Path
 
 from app.config import settings
 
-STAGES = ("queued", "convert", "classify", "summarize", "index")
+STAGES = ("queued", "convert", "classify", "index", "summarize")
 
 current_doc: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "current_doc", default=None)
@@ -167,7 +167,8 @@ def _set_stage(doc_id: str, name: str) -> None:
         if prev and prev["ms"] is None:
             prev["ms"] = (now - prev["start"]) * 1000
         job["stage"] = name
-        job["status"] = "running"
+        # once a document is searchable, later stages don't make it "busy"
+        job["status"] = "enriching" if job.get("usable_ms") else "running"
         job["stages"][name] = {"start": now, "ms": None}
         _touch()
 
@@ -181,6 +182,31 @@ def _end_stage(doc_id: str, name: str, note: str | None = None) -> None:
             if note:
                 st["note"] = note
             _touch()
+
+
+def mark_waiting(doc_id: str) -> None:
+    """Read and waiting for the model (stages so far stay recorded)."""
+    _settle(doc_id, "queued")
+
+
+def mark_enriching(doc_id: str) -> None:
+    """Usable now — classified and searchable — with the summary to come."""
+    _settle(doc_id, "enriching")
+
+
+def _settle(doc_id: str, status: str) -> None:
+    now = time.time()
+    with _LOCK:
+        job = _JOBS.get(doc_id)
+        if job is None:
+            return
+        cur = job["stages"].get(job["stage"])
+        if cur and cur["ms"] is None:
+            cur["ms"] = (now - cur["start"]) * 1000
+        job["status"] = status
+        if status == "enriching":
+            job["usable_ms"] = round((now - job["started"]) * 1000)
+        _touch()
 
 
 def finish_job(doc_id: str, error: str | None = None,

@@ -8,6 +8,7 @@ LLM-call pattern used across the project: validate the reply, retry once with
 the error appended, then degrade gracefully — never crash the pipeline on a
 malformed model response.
 """
+import json
 import re
 
 from app.config import settings
@@ -91,23 +92,37 @@ def _validate(result: dict) -> str | None:
     return "; ".join(problems) or None
 
 
-def classify(markdown: str) -> dict:
+def sees_whole_document(markdown: str) -> bool:
+    """True when the classifier's excerpt is the entire document."""
+    return len(markdown) <= _HEAD_CHARS + _TAIL_CHARS
+
+
+def classify(markdown: str, trace: dict | None = None) -> dict:
     """Return {department, doc_type, date, subject, confidence}.
 
     Validate → retry once with the error → degrade to safe defaults.
+
+    `trace`, if given, receives the exact conversation of the accepted
+    attempt ("messages" + the model's "reply"). The summarizer continues
+    that conversation so the server's prompt cache already holds the
+    document — see summarize.summarize_and_extract.
     """
     correction = ""
     result: dict = {}
     for _attempt in range(2):
+        prompt = _build_prompt(markdown, correction)
         try:
-            result = chat_json(_build_prompt(markdown, correction),
-                               system=_SYSTEM, schema=_schema())
+            result = chat_json(prompt, system=_SYSTEM, schema=_schema())
         except Exception as e:  # LLM down / unparseable — try once more
             correction = f"unparseable response ({e})"
             result = {}
             continue
         error = _validate(result)
         if error is None:
+            if trace is not None:
+                trace["messages"] = [{"role": "system", "content": _SYSTEM},
+                                     {"role": "user", "content": prompt}]
+                trace["reply"] = json.dumps(result, ensure_ascii=False)
             break
         correction = error
     else:

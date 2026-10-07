@@ -14,7 +14,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import activity, auth, chatstore, store
-from app.pipeline import embed, rank
+from app.config import settings
+from app.pipeline import embed, process, rank
 from app.pipeline.llm import chat, chat_stream
 
 router = APIRouter(prefix="/ask", tags=["ask"])
@@ -66,10 +67,31 @@ def _standalone_question(question: str, history: list[dict]) -> str:
         return question
 
 
+# Context pruning. The model reads every passage before its first token, at
+# ~140 tokens/s on the 16 GB Air, so a passage the cross-encoder scores as
+# irrelevant (most score ~0.000) costs seconds of waiting and can only
+# distract the answer. Keep the best few regardless; drop the rest below
+# this score. On the search eval no target document fell below it.
+_MIN_PASSAGES = 3
+_MIN_SCORE = 0.02
+
+
+def _prune(hits: list[dict]) -> list[dict]:
+    if not settings.reranker_model:
+        return hits                 # blended scores aren't calibrated for it
+    kept = [h for i, h in enumerate(hits)
+            if i < _MIN_PASSAGES or h["score"] >= _MIN_SCORE]
+    if len(kept) < len(hits):
+        log.info("Context: %d passage%s, dropped %d the reranker scored as "
+                 "irrelevant", len(kept), "" if len(kept) == 1 else "s",
+                 len(hits) - len(kept))
+    return kept
+
+
 def _gather(query: str, req: AskRequest):
     """Retrieve chunks and shape (sources, context blocks)."""
-    hits = rank.retrieve(query, k=req.k, department=req.department,
-                         doc_type=req.doc_type)
+    hits = _prune(rank.retrieve(query, k=req.k, department=req.department,
+                                doc_type=req.doc_type))
     sources, doc_no, blocks = [], {}, []
     for hit in hits:
         meta = hit["metadata"]
@@ -121,6 +143,11 @@ def _thread(req: AskRequest, user: dict):
 def ask(req: AskRequest, user: dict = auth.Viewer):
     """One-shot answer (kept for scripts/tests; the UI uses /ask/stream)."""
     conv, history = _thread(req, user)
+    with process.interactive():
+        return _ask_once(req, conv, history)
+
+
+def _ask_once(req: AskRequest, conv: dict, history: list[dict]) -> dict:
     query = _standalone_question(req.question, history)
     sources, blocks = _gather(query, req)
     if not blocks:
@@ -145,6 +172,8 @@ def ask_stream(req: AskRequest, user: dict = auth.Viewer):
 
         t0 = time.perf_counter()
         log.info("%s asks: “%s”", user["username"], req.question[:160])
+        busy = process.interactive()
+        busy.__enter__()        # queued summaries wait until this answer ends
         try:
             query = _standalone_question(req.question, history)
             sources, blocks = _gather(query, req)
@@ -173,6 +202,8 @@ def ask_stream(req: AskRequest, user: dict = auth.Viewer):
         except Exception as e:  # surface failures to the client, not a hang
             log.error("Ask failed: %s", e)
             yield ev({"type": "error", "detail": str(e)})
+        finally:
+            busy.__exit__()
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",
