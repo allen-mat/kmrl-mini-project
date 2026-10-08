@@ -347,7 +347,10 @@ def _correct_date(doc_id: str, markdown: str, entities: dict | None) -> None:
     current = doc.get("date")
     issued = entities.get("issued_on")
     deadlines = {d.get("date") for d in entities.get("deadlines") or []}
-    if issued and classify.date_in_text(issued, markdown):
+    printed = classify.letterhead_date(markdown)
+    if printed:
+        new = printed
+    elif issued and classify.date_in_text(issued, markdown):
         new = issued
     elif current and current in deadlines:
         new = None

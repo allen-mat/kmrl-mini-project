@@ -57,6 +57,36 @@ def clean_entities(raw: dict) -> dict:
     return out
 
 
+# The issue/sign-off date of the document itself, not something to chase.
+_NOT_A_DEADLINE = re.compile(
+    r"\b(?:date of (?:the\s+)?(?:document|issue|circular|letter|invoice|notice"
+    r"|report)|(?:document\s+)?issue[d]? date|document date|sign[- ]?off date"
+    r"|date of signing)\b|^\s*(?:dated|issued(?: on)?)\s*$",
+    re.IGNORECASE)
+_STOP = {"the", "of", "for", "a", "an", "and", "to", "by", "on", "in", "at",
+         "date", "deadline", "due", "last", "day"}
+
+
+def _words(what: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]+", what.lower()) if w not in _STOP}
+
+
+def tidy_deadlines(deadlines: list[dict]) -> list[dict]:
+    """Drop the document's own date, and the same deadline said twice
+    ("Payment due date" + "Payment deadline", both 15 October) — same date
+    and a shared content word. Two different actions on one day both stay."""
+    out: list[dict] = []
+    for d in deadlines or []:
+        what = str(d.get("what", ""))
+        if _NOT_A_DEADLINE.search(what):
+            continue
+        if any(o.get("date") == d.get("date")
+               and _words(o["what"]) & _words(what) for o in out):
+            continue
+        out.append(d)
+    return out
+
+
 _ISSUER = r"(?:issued by|sd/-|signed by|from:|approved by)\s*[:,-]?\s*(?:the\s+)?"
 
 
@@ -76,6 +106,7 @@ def ground(entities: dict | None, markdown: str) -> dict | None:
     out = dict(entities)
     out["dates"] = [d for d in out.get("dates") or []
                     if date_in_text(str(d), markdown)]
+    out["deadlines"] = tidy_deadlines(out.get("deadlines"))
     low = markdown.lower()
     out["addressed_to"] = [
         a for a in out.get("addressed_to") or []

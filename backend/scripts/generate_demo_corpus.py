@@ -58,29 +58,29 @@ TYPE_CODE = {
 # search and Ask have something to actually connect across departments.
 DOCS: list[dict] = [
     dict(dept="Safety", type="Circular", fmt="pdf", seq=14,
-         slug="platform_screen_door_override",
+         slug="platform_screen_door_override", issued="2026-06-30",
          sign="Vinod Raghavan, Chief Safety Officer",
          title="Revised Procedure for Manual Override of Platform Screen Doors",
          subject="revised procedure for manual override of platform screen "
                  "doors at Aluva station after the June inspection"),
     dict(dept="Maintenance", type="Report", fmt="docx", seq=88,
-         slug="track_geometry_quarterly",
+         slug="track_geometry_quarterly", issued="2026-04-22",
          sign="Deepa Nair, Senior Maintenance Engineer",
          title="Quarterly Track Geometry Recording Run — Aluva to Muttom",
          subject="quarterly track geometry recording run over the Aluva to "
                  "Muttom section, with tamping recommendations"),
     dict(dept="Engineering", type="Report", fmt="pdf", seq=41,
-         slug="psd_actuator_failure_analysis",
+         slug="psd_actuator_failure_analysis", issued="2026-06-25",
          sign="Suresh Pillai, Deputy Chief Engineer (Systems)",
          title="Root Cause Analysis: Repeated PSD Actuator Failures at Aluva",
          subject="root cause analysis of repeated pneumatic actuator "
                  "failures on platform screen doors at Aluva"),
     dict(dept="Operations", type="MinutesOfMeeting", fmt="docx", seq=27,
-         slug="weekly_operations_review",
+         slug="weekly_operations_review", issued="2026-10-06",
          sign="Lekshmi Menon, Deputy General Manager (Operations)",
          title="Minutes of the Weekly Operations Review",
          subject="weekly operations review covering headway during the "
-                 "Onam rush, one signalling delay and PSD availability"),
+                 "Gandhi Jayanti weekend rush, one signalling delay and PSD availability"),
     dict(dept="Procurement", type="Tender", fmt="pdf", seq=9,
          slug="psd_spares_two_year_supply",
          sign="Thomas Varghese, General Manager (Procurement)",
@@ -88,7 +88,7 @@ DOCS: list[dict] = [
          subject="tender notice for a two-year supply contract for platform "
                  "screen door spares and consumables"),
     dict(dept="Finance", type="Invoice", fmt="pdf", seq=203,
-         slug="traction_energy_august",
+         slug="traction_energy_august", issued="2026-09-15",
          sign="R. Balakrishnan, Assistant Executive Engineer, KSEB",
          title="Invoice — Traction Energy Charges for August 2026",
          subject="monthly invoice from the state electricity board for "
@@ -106,7 +106,7 @@ DOCS: list[dict] = [
          subject="reply to a contractor's claim for extension of time on the "
                  "depot workshop extension, citing the contract clauses"),
     dict(dept="Administration", type="Circular", fmt="txt", seq=31,
-         slug="office_records_retention",
+         slug="office_records_retention", issued="2026-03-01",
          sign="Sunitha Joseph, Deputy General Manager (Administration)",
          title="Records Retention and File Weeding Schedule",
          subject="records retention and file weeding schedule for station "
@@ -124,7 +124,7 @@ DOCS: list[dict] = [
          subject="investigation into a near miss at Muttom depot where a "
                  "shunting move was authorised over an occupied road"),
     dict(dept="Operations", type="Circular", fmt="txt", seq=63,
-         slug="revised_first_train_timings",
+         slug="revised_first_train_timings", issued="2026-03-02",
          sign="Rajeev Menon, Chief Operations Officer",
          title="Revised First and Last Train Timings — Aluva Line",
          subject="revised first and last train timings on the Aluva line "
@@ -201,6 +201,10 @@ def title_of(doc: dict) -> str:
 
 
 def issue_date(doc: dict) -> str:
+    # `issued` pins the letterhead date to the dates the body talks about;
+    # without it a circular could be dated after its own deadlines.
+    if doc.get("issued"):
+        return date.fromisoformat(doc["issued"]).strftime("%d %B 2026")
     day = (doc["seq"] % 27) + 1
     month = (doc["seq"] % 8) + 1
     return date(2026, month, day).strftime("%d %B 2026")

@@ -10,11 +10,11 @@
 | **Total**                 |              |                   | 80,676.27      |
 
 **Payment Terms:**  
-The amount due shall be paid within 30 days from the date of this invoice, i.e., by 31st September 2026. Payment should be made to the State Electricity Board, Kerala, through NEFT/RTGS or cheque drawn in favour of "State Electricity Board, Kerala" with reference to this invoice number. Late payment will attract a penalty of 1.5% per month on the outstanding amount.
+The amount due shall be paid within 30 days from the date of this invoice, i.e., by 15th October 2026. Payment should be made to the State Electricity Board, Kerala, through NEFT/RTGS or cheque drawn in favour of "State Electricity Board, Kerala" with reference to this invoice number. Late payment will attract a penalty of 1.5% per month on the outstanding amount.
 
 **Invoice Number:** KMRL-TEB-26-08-001  
 **Date of Issue:** 15th September 2026  
-**Due Date:** 31st September 2026  
+**Due Date:** 15th October 2026  
 **Issued By:** Finance Department, Kochi Metro Rail Limited  
 **Received By:** State Electricity Board, Kerala, Trivandrum  
 

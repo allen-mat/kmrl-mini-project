@@ -148,6 +148,12 @@ class Settings(BaseSettings):
     # half precision on Apple GPU, cut rerank time 591 -> 364 ms.
     reranker_max_tokens: int = 256
 
+    # Voice questions on the Ask screen (pipeline/transcribe.py): local
+    # Whisper on the CPU. "" turns the microphone off. small.en is more
+    # accurate but ~3x slower (2.7 s vs 0.9 s for 7 s of speech).
+    whisper_model: str = "base.en"
+    whisper_max_seconds: int = 120
+
     # Known KMRL departments / doc types (used by the classifier).
     # Expand these as you learn the real taxonomy.
     departments: list[str] = [

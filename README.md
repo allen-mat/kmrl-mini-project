@@ -19,6 +19,10 @@ Air (16 GB), with one cloud GPU run for fine-tuning.
 4. **Search** — semantic search (RAG) across the whole archive via embeddings.
 5. **Auto-organize** — a batch job that renames + sorts an existing messy folder
    into a consistent structure.
+6. **Ask by voice** — the Ask box has a Speak button. The recording is
+   transcribed on this machine by Whisper base.en on the CPU (~150 MB, 7 s of
+   speech in under 1 s on the M4 Air); nothing goes to a cloud speech API.
+   Turn it off with `KMRL_WHISPER_MODEL=""`.
 
 ### CAD / engineering drawings — catalogue, don't convert
 DWG/CAD files are **not** converted to Markdown (lossy conversion on engineering
@@ -121,6 +125,8 @@ kmrl-mini-project/
 | `POST /ask` | RAG Q&A: grounded answer with numbered citations |
 | `POST /ask/stream` | same, streamed token-by-token (SSE) |
 | `GET/DELETE /ask/conversations…` | per-user chat threads with history |
+| `POST /ask/transcribe` | spoken question → text (local Whisper base.en, CPU) |
+| `POST /rti/stream` | RTI reply draft with citations, streamed (SSE) |
 | `POST /auth/login` | role-based login (viewer / officer / admin) |
 | `GET /auth/audit` | who did what, when (admin) |
 | `GET /documents` | list processed docs (filter by dept/type) |

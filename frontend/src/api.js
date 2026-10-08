@@ -121,6 +121,14 @@ export const api = {
     return request("/upload", { method: "POST", body: form });
   },
 
+  voiceStatus: () => request("/ask/voice"),
+  transcribe: (blob) => {
+    const form = new FormData();
+    const ext = blob.type.includes("mp4") ? "m4a" : "webm";
+    form.append("audio", blob, `question.${ext}`);
+    return request("/ask/transcribe", { method: "POST", body: form });
+  },
+
   search: (q, { k = 8, department, docType } = {}) => {
     const params = new URLSearchParams({ q, k });
     if (department) params.set("department", department);
@@ -128,8 +136,7 @@ export const api = {
     return request(`/search?${params}`);
   },
 
-  similar: (docId, k = 4) =>
-    request(`/documents/${docId}/similar?k=${k}`),
+  similar: (docId, k = 4) => request(`/documents/${docId}/similar?k=${k}`),
 
   documents: (department, docType) => {
     const params = new URLSearchParams();
@@ -168,8 +175,7 @@ export const api = {
 
   actions: () => request("/documents/actions"),
   references: (docId) => request(`/documents/${docId}/references`),
-  noting: (docId) =>
-    request(`/documents/${docId}/noting`, { method: "POST" }),
+  noting: (docId) => request(`/documents/${docId}/noting`, { method: "POST" }),
   rtiDraft: (requestText) =>
     request("/rti/draft", {
       method: "POST",
@@ -213,8 +219,17 @@ export const api = {
 
 // Streamed ask: POSTs to /ask/stream and invokes callbacks as SSE events
 // arrive. Returns when the stream closes.
-export async function askStream(payload, { onSources, onToken, onDone, onError, signal }) {
-  const res = await fetch(`${BASE}/ask/stream`, {
+export const askStream = (payload, handlers) =>
+  sseStream("/ask/stream", payload, handlers);
+export const rtiStream = (payload, handlers) =>
+  sseStream("/rti/stream", payload, handlers);
+
+async function sseStream(
+  path,
+  payload,
+  { onSources, onToken, onDone, onError, signal },
+) {
+  const res = await fetch(`${BASE}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(payload),

@@ -7,17 +7,19 @@ questions are condensed against the thread history before retrieval, and
 responsive. Retrieval and generation both happen on this machine.
 """
 import json
+import os
 import re
+import tempfile
 import time
 from datetime import date
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import activity, auth, chatstore, store
 from app.config import settings
-from app.pipeline import embed, process, rank
+from app.pipeline import embed, process, rank, transcribe
 from app.pipeline.llm import chat, chat_stream
 
 router = APIRouter(prefix="/ask", tags=["ask"])
@@ -244,6 +246,25 @@ _MULTI_PART = re.compile(r"(\?.+\?)|(,?\s+and\s+(who|what|when|where|which|"
                          r"how|why|is|are|does|do)\b)", re.I)
 
 
+# "Who signed the near-miss report?" The signature is the last few lines of
+# a document — the tail of its last chunk — and the reranker reads only the
+# first 256 tokens of a passage, so the signer never reached the model and
+# it answered "the Safety Division". For these questions each cited
+# document also brings its closing lines.
+_SIGNER = re.compile(
+    r"\b(who (signed|issued|wrote|authored|approved|prepared|sent|sign)"
+    r"|signed by|signator(y|ies)|issued by|approved by|author)\b", re.I)
+_CLOSING_CHARS = 350
+
+
+def _closing_lines(doc_id: str) -> str:
+    text = _doc_text(doc_id).strip()
+    if not text:
+        return ""
+    tail = text[-_CLOSING_CHARS:]
+    return tail[tail.find("\n") + 1:] if "\n" in tail[:120] else tail
+
+
 def _prune(hits: list[dict], keep_all: bool = False,
            question: str = "") -> list[dict]:
     if not settings.reranker_model or keep_all:
@@ -320,6 +341,11 @@ def _gather(query: str, req: AskRequest, history: list[dict] | None = None):
             rec = store.get_document_summary(d_id) or {}
             if rec.get("summary"):
                 summary = f"\n(Summary of this document: {rec['summary']})"
+            if _SIGNER.search(req.question):
+                closing = _closing_lines(d_id)
+                if closing and closing not in hit["text"]:
+                    summary += ("\n(End of this document, where it is "
+                                f"signed:\n{closing})")
         note = effect_notes(hit["text"])
         ref = reference_notes(hit["text"], _doc_text(d_id))
         if ref:
@@ -528,3 +554,35 @@ def delete_conversation(conv_id: str, user: dict = auth.Viewer):
     if not chatstore.delete_conversation(conv_id, user["username"]):
         raise HTTPException(status_code=404, detail="conversation not found")
     return {"deleted": conv_id}
+
+
+@router.get("/voice")
+def voice_status(user: dict = auth.Viewer):
+    return {"available": transcribe.available(),
+            "model": settings.whisper_model,
+            "max_seconds": settings.whisper_max_seconds}
+
+
+@router.post("/transcribe")
+def transcribe_question(audio: UploadFile = File(...),
+                        user: dict = auth.Viewer):
+    """Spoken question -> text, transcribed locally. The text goes back to
+    the composer for the user to check before it is asked."""
+    if not transcribe.available():
+        raise HTTPException(status_code=503,
+                            detail="Voice input is not installed on this server")
+    data = audio.file.read(25 * 1_048_576 + 1)
+    if len(data) > 25 * 1_048_576:
+        raise HTTPException(status_code=413, detail="Recording is too long")
+    fd, path = tempfile.mkstemp(suffix=".audio")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        try:
+            return transcribe.transcribe(path)
+        except Exception as e:
+            log.warning("Transcription failed: %s", e)
+            raise HTTPException(status_code=422,
+                                detail="Could not read that recording") from e
+    finally:
+        os.unlink(path)

@@ -55,9 +55,14 @@ body {
   color: #fff;
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
+/* In the base layer so a component's own focus style (.field, the Ask
+   composer's outline-none) wins — unlayered, this ring beat every utility
+   and drew a second border over the Ask box. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
 }
 
 @layer components {

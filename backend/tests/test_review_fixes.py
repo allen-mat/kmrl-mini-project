@@ -204,3 +204,60 @@ def test_missing_annexure_note_only_when_answer_found_nothing():
                     "this document's text in the archive"]}
     assert "Annexure 1" in ask._coverage_note(cov, "The rent is not mentioned.")
     assert ask._coverage_note(cov, "The rent is Rs. 20,000 a month [1].") == ""
+
+
+def test_the_issue_date_is_not_a_deadline():
+    from app.pipeline import extract
+    ents = {"dates": [], "addressed_to": [], "deadlines": [
+        {"date": "2026-07-15", "what": "Date of the document"},
+        {"date": "2026-07-01", "what": "Procedure effective from"}]}
+    out = extract.ground(ents, "Date: 15 July 2026, from 1 July 2026")
+    assert [d["what"] for d in out["deadlines"]] == ["Procedure effective from"]
+
+
+def test_the_same_deadline_twice_is_listed_once():
+    from app.pipeline import extract
+    out = extract.tidy_deadlines([
+        {"date": "2026-10-15", "what": "Payment due date"},
+        {"date": "2026-10-15", "what": "Payment deadline"},
+        {"date": "2026-11-10", "what": "Resolution of signalling delay"},
+        {"date": "2026-11-10", "what": "Budget allocation for upgrades"},
+        {"date": "2026-05-13", "what": "Document issued date"},
+        {"date": "2026-04-15", "what": "Sign-off date"},
+        {"date": "2026-03-22", "what": "Last date for submission of earnest money"}])
+    assert [d["what"] for d in out] == [
+        "Payment due date", "Resolution of signalling delay",
+        "Budget allocation for upgrades",
+        "Last date for submission of earnest money"]
+
+
+def test_who_signed_questions_get_the_closing_lines(monkeypatch):
+    from app.routes import ask
+    doc = "Body of the report.\n" * 40 + "## Signed\n\nNisha Abraham\n\nSenior Safety Officer"
+    monkeypatch.setattr(ask, "_doc_text", lambda d: doc)
+    assert ask._SIGNER.search("Who signed the near miss report?")
+    assert not ask._SIGNER.search("What did the near miss report recommend?")
+    assert "Nisha Abraham" in ask._closing_lines("x")
+
+
+def test_rti_reply_streams_and_drops_irrelevant_passages(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.routes import rti
+    hits = [{"id": f"d{i}::0", "text": f"passage {i}", "score": s,
+             "metadata": {"doc_id": f"d{i}", "filename": f"f{i}.txt"}}
+            for i, s in enumerate([0.9, 0.5, 0.01, 0.01, 0.0, 0.0])]
+    monkeypatch.setattr(rti.rank, "retrieve", lambda *a, **k: hits)
+    monkeypatch.setattr(rti.store, "get_document", lambda d: {})
+    seen = {}
+
+    def fake_stream(prompt, **k):
+        seen["prompt"] = prompt
+        yield "Sir, "
+        yield "the reply."
+    monkeypatch.setattr(rti, "chat_stream", fake_stream)
+    r = TestClient(app).post("/rti/stream", json={"request_text": "Details of PSD faults please"})
+    events = [json.loads(line[6:]) for line in r.text.split("\n\n") if line.startswith("data: ")]
+    assert [e["type"] for e in events] == ["sources", "token", "token", "done"]
+    assert "".join(e.get("text", "") for e in events) == "Sir, the reply."
+    assert "passage 3" in seen["prompt"] and "passage 4" not in seen["prompt"]

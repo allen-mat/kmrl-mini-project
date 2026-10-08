@@ -6,18 +6,18 @@
    - Mr. Arun Krishnan, Head of Maintenance & Assets  
    - Ms. Lekshmi Menon, Deputy General Manager (Operations)  
 
-2. **Agenda Item 1: Review of Headway During Onam Rush**  
-   - **Decision**: The headway during the Onam rush period (15th to 18th October 2026) was maintained at 3 minutes, with minor fluctuations during peak hours. The system showed resilience despite increased passenger load.  
+2. **Agenda Item 1: Review of Headway During the Gandhi Jayanti Weekend Rush**  
+   - **Decision**: The headway during the Gandhi Jayanti long-weekend rush (2nd to 4th October 2026) was maintained at 3 minutes, with minor fluctuations during peak hours. The system showed resilience despite increased passenger load.  
    - **Action Owner**: Dr. Anjali Pillai  
    - **Target Date**: 30th October 2026  
 
-3. **Agenda Item 2: Analysis of One Signalling Delay on 20th October 2026**  
-   - **Decision**: A one-minute delay was recorded on the Aluva to Muttom depot section on 20th October 2026 due to a faulty track circuit. The fault was resolved within 15 minutes.  
+3. **Agenda Item 2: Analysis of One Signalling Delay on 5th October 2026**  
+   - **Decision**: A one-minute delay was recorded on the Aluva to Muttom depot section on 5th October 2026 due to a faulty track circuit. The fault was resolved within 15 minutes.  
    - **Action Owner**: Mr. Suresh Kumar  
    - **Target Date**: 10th November 2026  
 
 4. **Agenda Item 3: PSD Availability Across Key Stations**  
-   - **Decision**: The PSD (Platform Screen Doors) availability at stations such as Edappally and Palarivattom was at 98% as of 25th October 2026. However, a minor malfunction was reported at Edappally Station, which is under repair.  
+   - **Decision**: The PSD (Platform Screen Doors) availability at stations such as Edappally and Palarivattom was at 98% as of 6th October 2026. However, a minor malfunction was reported at Edappally Station, which is under repair.  
    - **Action Owner**: Ms. Priya George  
    - **Target Date**: 15th November 2026  
 

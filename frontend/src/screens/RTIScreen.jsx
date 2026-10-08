@@ -1,6 +1,10 @@
 import { useState } from "react";
-import { api } from "../api";
+import { rtiStream } from "../api";
 import { Badge, ErrorBox, PageHeader, Spinner, Markdown, DocLink } from "./ui";
+
+// The model sometimes wraps the whole reply in ```markdown … ```.
+const stripFences = (t) =>
+  t.replace(/^\s*```[a-z]*\n/i, "").replace(/\n?```\s*$/, "");
 
 export default function RTIScreen() {
   const [text, setText] = useState("");
@@ -13,8 +17,23 @@ export default function RTIScreen() {
     setBusy(true);
     setError(null);
     setResult(null);
+    // Streamed: the reply is ~700 tokens, half a minute to write, so it
+    // appears as it is written rather than after a long spinner.
+    let draft = "";
     try {
-      setResult(await api.rtiDraft(text.trim()));
+      await rtiStream(
+        { request_text: text.trim() },
+        {
+          onSources: (m) => setResult({ draft: "", sources: m.sources }),
+          onToken: (t) => {
+            draft += t;
+            setResult((r) => ({ ...r, draft: stripFences(draft) }));
+          },
+          onDone: (m) =>
+            m.note && setResult({ draft: null, sources: [], note: m.note }),
+          onError: (err) => setError(err.message),
+        },
+      );
     } catch (err) {
       setError(err.message);
     } finally {
@@ -52,10 +71,12 @@ export default function RTIScreen() {
 
       <div className="mt-8">
         {error && <ErrorBox message={error} />}
-        {busy && <Spinner label="Finding relevant records and drafting the reply…" />}
+        {busy && !result?.draft && (
+          <Spinner label="Finding relevant records and drafting the reply…" />
+        )}
       </div>
 
-      {result && !busy && (
+      {result && (result.draft || !busy) && (
         <div>
           {result.draft ? (
             <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
@@ -64,12 +85,16 @@ export default function RTIScreen() {
                   <span className="label">Draft reply</span>
                   <button
                     onClick={() => navigator.clipboard.writeText(result.draft)}
+                    disabled={busy}
                     className="btn btn-quiet btn-sm"
                   >
                     Copy text
                   </button>
                 </div>
-                <Markdown text={result.draft} className="prose-draft max-w-[68ch]" />
+                <Markdown
+                  text={result.draft}
+                  className="prose-draft max-w-[68ch]"
+                />
                 <p className="mt-8 border-t border-line pt-4 text-xs text-accent/80">
                   Draft only. The PIO must check it against the original records
                   before it is issued.
@@ -89,7 +114,9 @@ export default function RTIScreen() {
                         </div>
                         <div className="mt-1 flex flex-wrap gap-1">
                           {s.department && <Badge>{s.department}</Badge>}
-                          {s.doc_type && <Badge tone="plain">{s.doc_type}</Badge>}
+                          {s.doc_type && (
+                            <Badge tone="plain">{s.doc_type}</Badge>
+                          )}
                         </div>
                       </div>
                     </li>

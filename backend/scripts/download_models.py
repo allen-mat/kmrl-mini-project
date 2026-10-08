@@ -36,6 +36,11 @@ def main() -> None:
 
     _malayalam_ocr()
 
+    if settings.whisper_model:
+        print(f"whisper   {settings.whisper_model}")
+        from faster_whisper import WhisperModel
+        WhisperModel(settings.whisper_model, device="cpu", compute_type="int8")
+
     if settings.llm_backend == "mlx":
         print(f"mlx       {settings.mlx_model}")
         from huggingface_hub import snapshot_download

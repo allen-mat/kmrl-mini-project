@@ -113,3 +113,23 @@ def test_date_in_text_reads_common_forms():
     assert f("2026-10-14", "from 14 October to 16 October 2026")
     assert not f("2026-03-05", "dated 15/03/2026")
     assert not f("2026-11-18", "Prepared by Finance, 2026")
+
+
+def test_letterhead_date_beats_a_body_date(monkeypatch):
+    # the model picked the PPE-guideline date from the body
+    monkeypatch.setattr(clf, "chat_json_scored", lambda *a, **k: (
+        {**GOOD, "date": "2026-06-15"}, {}))
+    text = ("## KOCHI METRO RAIL LIMITED\n\nRef: KMRL/SAF/CIR/2026/014\n\n"
+            "Date: 15 July 2026\n\nAs per guidelines issued on 15th June 2026.")
+    assert clf.classify(text)["date"] == "2026-07-15"
+
+
+def test_letterhead_date_forms():
+    f = clf.letterhead_date
+    assert f("Ref: X\nDate: 05 August 2026\n") == "2026-08-05"
+    assert f("**Dated:** 5th Aug, 2026") == "2026-08-05"
+    assert f("Date of Issue: 05/08/2026") == "2026-08-05"
+    assert f("| Date: 2026-01-08 |") == "2026-01-08"
+    assert f("Date: 31st September 2026") is None          # not a real day
+    assert f("The update date is unknown") is None
+    assert f("x" * 2000 + "\nDate: 05 August 2026") is None  # not the letterhead

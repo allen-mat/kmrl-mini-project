@@ -19,6 +19,7 @@ ezdxf                   # CAD/DXF title-block + layer extraction (cad.py) — ca
 chromadb
 sentence-transformers   # bge-small embeddings + cross-encoder reranker, local
 rank-bm25               # lexical BM25 candidates unioned into retrieval
+faster-whisper          # voice questions on Ask, local Whisper on the CPU
 
 # Local LLM client (Ollama HTTP)
 httpx

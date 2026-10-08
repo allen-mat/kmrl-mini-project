@@ -134,6 +134,49 @@ def date_in_text(iso: str, text: str) -> bool:
         % (d, full, short), t))
 
 
+# "Date: 05 August 2026", "**Dated:** 5th Aug, 2026", "Date of Issue: 05/08/2026"
+_LETTERHEAD_DATE = re.compile(
+    r"^[\s>#*_|-]*(?:date of issue|dated|date)[\s*_]*[:.\-–][\s*_]*"
+    r"([0-9]{1,2}(?:st|nd|rd|th)?[\s.,/-]+[A-Za-z]{3,9}\.?[\s.,/-]+\d{4}"
+    r"|\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})",
+    re.IGNORECASE | re.MULTILINE)
+
+
+def _parse_date(s: str) -> str | None:
+    s = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", s.strip(), flags=re.I)
+    if _DATE_RE.match(s):
+        y, mo, d = (int(x) for x in s.split("-"))
+    elif m := re.fullmatch(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})", s):
+        d, mo, y = (int(x) for x in m.groups())       # Indian DD/MM/YYYY
+    elif m := re.fullmatch(r"(\d{1,2})[\s.,/-]+([A-Za-z]{3,9})\.?[\s.,/-]+(\d{4})",
+                           s):
+        name = m.group(2).lower()
+        months = [i for i, full in enumerate(_MONTHS, 1)
+                  if full.startswith(name)]
+        if not months:
+            return None
+        d, mo, y = int(m.group(1)), months[0], int(m.group(3))
+    else:
+        return None
+    try:
+        import datetime
+        return datetime.date(y, mo, d).isoformat()
+    except ValueError:              # "31st September" — not a real date
+        return None
+
+
+def letterhead_date(markdown: str) -> str | None:
+    """The issue date printed in the letterhead ("Date: 05 August 2026").
+
+    Office documents state their own date on a labelled line near the top.
+    When that line exists it IS the document date — more reliable than the
+    model, which sometimes picks a body date ("guidelines issued on 15th
+    June") or a deadline instead.
+    """
+    m = _LETTERHEAD_DATE.search(markdown[:1500])
+    return _parse_date(m.group(1)) if m else None
+
+
 def sees_whole_document(markdown: str) -> bool:
     """True when the classifier's excerpt is the entire document."""
     return len(markdown) <= _HEAD_CHARS + _TAIL_CHARS
@@ -191,6 +234,9 @@ def classify(markdown: str, trace: dict | None = None) -> dict:
         # the model filled the slot with a date the document never states
         # (an XLSX with no date at all came back "2026-11-18")
         result["date"] = None
+    printed = letterhead_date(markdown)
+    if printed:
+        result["date"] = printed
 
     # Defensive normalization so downstream (naming/sorting) is always safe.
     result.setdefault("department", "Administration")

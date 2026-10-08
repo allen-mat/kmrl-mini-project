@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, askStream } from "../api";
 import { Badge, ErrorBox, Markdown, PageHeader, DocLink } from "./ui";
+import { VoiceButton } from "./voice";
 
 // The answer as Markdown, with the [n] citations as jade markers.
 function AnswerText({ text }) {
@@ -67,9 +68,13 @@ export default function AskScreen({ user }) {
   const [error, setError] = useState(null);
   const bottomRef = useRef(null);
   const abortRef = useRef(null);
+  const inputRef = useRef(null);
 
   const refreshConvs = () =>
-    api.conversations().then((r) => setConvs(r.conversations)).catch(() => {});
+    api
+      .conversations()
+      .then((r) => setConvs(r.conversations))
+      .catch(() => {});
 
   useEffect(() => {
     refreshConvs();
@@ -151,7 +156,10 @@ export default function AskScreen({ user }) {
         // stopped by the person: keep what was written so far
         patchLast((last) => ({
           ...last,
-          content: (last.content || "").trimEnd() + (last.content ? "\n\n" : "") + "*Stopped.*",
+          content:
+            (last.content || "").trimEnd() +
+            (last.content ? "\n\n" : "") +
+            "*Stopped.*",
         }));
       } else {
         failed = true;
@@ -283,12 +291,26 @@ export default function AskScreen({ user }) {
             className="panel sticky bottom-4 mt-8 p-2 focus-within:border-brand/40"
           >
             <textarea
+              ref={inputRef}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                // Enter sends; ⌘/Ctrl+Enter (or Shift+Enter) adds a line.
+                // isComposing: Enter that confirms an IME word must not send.
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                if (e.metaKey || e.ctrlKey) {
                   e.preventDefault();
-                  send();
+                  const el = e.currentTarget;
+                  el.setRangeText(
+                    "\n",
+                    el.selectionStart,
+                    el.selectionEnd,
+                    "end",
+                  );
+                  setQuestion(el.value);
+                } else if (!e.shiftKey && !e.altKey) {
+                  e.preventDefault();
+                  if (!streaming) send();
                 }
               }}
               rows={2}
@@ -302,25 +324,38 @@ export default function AskScreen({ user }) {
             />
             <div className="flex items-center justify-between gap-3 px-3 pb-1">
               <span className="text-xs text-ink/35">
-                ⌘/Ctrl + Enter to send
+                Enter to send · ⌘/Ctrl + Enter for a new line
               </span>
-              {streaming ? (
-                <button
-                  type="button"
-                  onClick={() => abortRef.current?.abort()}
-                  className="btn btn-quiet btn-sm"
-                >
-                  Stop
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={!question.trim()}
-                  className="btn btn-primary btn-sm"
-                >
-                  Ask
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                <VoiceButton
+                  disabled={streaming}
+                  onError={setError}
+                  onText={(text) => {
+                    setError(null);
+                    setQuestion((q) =>
+                      q.trim() ? `${q.trimEnd()} ${text}` : text,
+                    );
+                    inputRef.current?.focus();
+                  }}
+                />
+                {streaming ? (
+                  <button
+                    type="button"
+                    onClick={() => abortRef.current?.abort()}
+                    className="btn btn-quiet btn-sm"
+                  >
+                    Stop
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!question.trim()}
+                    className="btn btn-primary btn-sm"
+                  >
+                    Ask
+                  </button>
+                )}
+              </div>
             </div>
           </form>
         </div>
