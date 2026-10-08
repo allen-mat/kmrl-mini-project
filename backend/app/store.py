@@ -362,6 +362,27 @@ def resolve_duplicate(keep_doc_id: str, hide_doc_id: str) -> dict | None:
     }
 
 
+def set_removed(doc_id: str, removed: bool) -> dict | None:
+    """Take a document out of the archive (or put it back). Soft: the record,
+    its passages and the audit trail stay; it just stops appearing in
+    listings, search and answers."""
+    if get_document_summary(doc_id) is None:
+        return None
+    with _conn() as c:
+        c.execute("UPDATE documents SET hidden = ?, duplicate_of = NULL "
+                  "WHERE doc_id = ?", (1 if removed else 0, doc_id))
+    return get_document_summary(doc_id)
+
+
+def list_removed(limit: int = 200) -> list[dict]:
+    """Documents a person removed (not duplicates hidden in review)."""
+    with _conn() as c:
+        rows = c.execute("SELECT * FROM documents WHERE COALESCE(hidden, 0) = 1"
+                         " AND duplicate_of IS NULL ORDER BY processed_at DESC"
+                         " LIMIT ?", (limit,)).fetchall()
+    return [_row_to_summary(r) for r in rows]
+
+
 def keep_both_duplicate(doc_a: str, doc_b: str) -> dict | None:
     first = get_document_summary(doc_a)
     second = get_document_summary(doc_b)

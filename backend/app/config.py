@@ -109,12 +109,19 @@ class Settings(BaseSettings):
     auth_secret: str = ""          # empty -> generated + persisted in data/
     token_ttl_hours: int = 12
 
+    # Largest file the upload screen accepts. Uploads are streamed to disk
+    # and refused (413) past this, instead of being read whole into memory.
+    max_upload_mb: int = 200
+
     # Watch data/inbox and auto-process anything dropped there.
     watch_inbox: bool = True
 
-    # Tesseract language(s) for scanned docs. For Malayalam scans:
-    #   brew install tesseract-lang   then KMRL_OCR_LANGUAGES=eng+mal
-    ocr_languages: str = "eng"
+    # Tesseract language(s) for scanned docs. "auto" = English plus
+    # Malayalam whenever Tesseract has the Malayalam model (Kerala archives
+    # are bilingual: e-stamp papers, circulars). scripts/download_models.py
+    # installs it. Measured on a scanned agreement: same English quality,
+    # ~0.7 s more on a page with Malayalam. Or set e.g. "eng" explicitly.
+    ocr_languages: str = "auto"
 
     # Summaries of long documents. "fast": pick the most representative
     # passages (opening, closing, deadline-bearing, and a spread across the

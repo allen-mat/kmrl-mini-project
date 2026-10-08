@@ -8,8 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app import activity, auth, store
 from app.routes import (activity as activity_routes, ask, auth_routes,
-                        calendar as calendar_routes, documents, organize, rti,
-                        search, system, upload)
+                        calendar as calendar_routes, document_actions,
+                        documents, organize, rti, search, system, upload)
 
 log = activity.get_logger("system")
 
@@ -121,6 +121,7 @@ app.include_router(activity_routes.router, dependencies=[auth.Officer])
 app.include_router(upload.router, dependencies=[auth.Officer])
 app.include_router(search.router, dependencies=[auth.Viewer])
 app.include_router(ask.router, dependencies=[auth.Viewer])
+app.include_router(document_actions.router, dependencies=[auth.Viewer])
 app.include_router(documents.router, dependencies=[auth.Viewer])
 app.include_router(organize.router, dependencies=[auth.Officer])
 app.include_router(rti.router, dependencies=[auth.Officer])

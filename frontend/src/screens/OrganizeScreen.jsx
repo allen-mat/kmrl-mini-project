@@ -44,7 +44,7 @@ export default function OrganizeScreen() {
         Originals are copied, never moved or deleted.
       </PageHeader>
 
-      <div className="panel flex flex-col gap-2 p-2 sm:flex-row sm:items-center">
+      <div className="panel flex flex-col gap-2 p-2 focus-within:border-brand/40 sm:flex-row sm:items-center">
         <input
           value={folder}
           onChange={(e) => setFolder(e.target.value)}

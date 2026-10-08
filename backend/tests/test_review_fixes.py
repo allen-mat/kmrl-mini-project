@@ -150,3 +150,57 @@ def test_organize_skips_hidden_folders(monkeypatch, tmp_path):
                         lambda p, **k: seen.append(p.name) or (_ for _ in ()).throw(RuntimeError("stop")))
     organize._plan_folder(tmp_path, apply=False)
     assert seen == ["real.txt"]
+
+
+def test_login_throttle_is_per_username(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.config import settings
+    from app.main import app
+    from app.routes import auth_routes
+
+    monkeypatch.setattr(settings, "chroma_dir", str(tmp_path / "c"))
+    monkeypatch.setattr(settings, "warm_pipeline", False)
+    auth_routes._fails.clear()
+    c = TestClient(app)
+    codes = [c.post("/auth/login", json={"username": "ghost", "password": "x"}).status_code
+             for _ in range(6)]
+    assert codes[:5] == [401] * 5 and codes[5] == 429
+    # another user on the same machine can still sign in
+    ok = c.post("/auth/login", json={"username": "officer", "password": "officer@2026"})
+    assert ok.status_code == 200
+    auth_routes._fails.clear()
+
+
+def test_reference_notes_flag_missing_annexures():
+    from app.routes import ask
+
+    passage = "All payments through the bank account (details given in Annexure 1)."
+    assert "Annexure 1" in ask.reference_notes(passage, passage)
+    with_annex = passage + "\n\nAnnexure 1\nRent: Rs. 20,000 per month"
+    assert ask.reference_notes(passage, with_annex) == ""
+    titled = passage + "\n\n## ANNEXURE 1: List of services\nWorkstations: 4"
+    assert ask.reference_notes(passage, titled) == ""
+    # a sentence wrapped onto a new line is not the annexure itself
+    wrapped = ("services listed in\nAnnexure 1 for the purpose of business "
+               "incubation for a period of 11 months")
+    assert "Annexure 1" in ask.reference_notes(passage, passage + "\n" + wrapped)
+
+
+def test_two_part_questions_keep_more_passages(monkeypatch):
+    from app.config import settings
+    from app.routes import ask
+
+    monkeypatch.setattr(settings, "reranker_model", "x")
+    hits = [{"score": s} for s in (0.9, 0.5, 0.01, 0.01, 0.0)]
+    assert len(ask._prune(hits, question="When is it due?")) == 2
+    assert len(ask._prune(hits, question="When is it due, and who are the parties?")) == 4
+
+
+def test_missing_annexure_note_only_when_answer_found_nothing():
+    from app.routes import ask
+
+    cov = {"refs": ["this passage refers to Annexure 1, which is not part of "
+                    "this document's text in the archive"]}
+    assert "Annexure 1" in ask._coverage_note(cov, "The rent is not mentioned.")
+    assert ask._coverage_note(cov, "The rent is Rs. 20,000 a month [1].") == ""

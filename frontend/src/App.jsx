@@ -269,7 +269,7 @@ export default function App() {
             {activeTab === "search" && <SearchScreen user={user} />}
             {activeTab === "ask" && <AskScreen user={user} />}
             {activeTab === "upload" && <UploadScreen />}
-            {activeTab === "documents" && <DocumentsScreen />}
+            {activeTab === "documents" && <DocumentsScreen user={user} />}
             {activeTab === "organize" && <OrganizeScreen />}
             {activeTab === "rti" && <RTIScreen />}
             {activeTab === "insights" && <InsightsScreen />}

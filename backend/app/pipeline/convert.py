@@ -66,6 +66,9 @@ def to_markdown(path: Path) -> str:
             pass
 
     if ext == ".pdf":
+        scanned = _scanned_pdf(path)
+        if scanned is not None:
+            return scanned
         fast = _long_pdf(path)
         if fast is not None:
             return fast
@@ -74,6 +77,26 @@ def to_markdown(path: Path) -> str:
         return _convert_document(path)
 
     raise ValueError(f"Unsupported format: {ext}")
+
+
+def _scanned_pdf(path: Path) -> str | None:
+    """PDFs made of page scans, with or without the scanner's own text
+    layer, read page by page with the better of that layer and our OCR.
+
+    A scanner's OCR layer used to be trusted as if it were real text: on a
+    stamp-paper agreement page 1 came out as "KakkaQ!i~kon tlu~eday
+    0Jii!uly;.20J?~" while Tesseract reads "Kakkanad on this day
+    01-July-2025". Returns None for born-digital PDFs.
+    """
+    from app.pipeline import fastpdf
+
+    try:
+        md = fastpdf.read_scanned(path, _ocr_langs())
+    except Exception as e:
+        log.warning("Scan check failed for %s (%s) — reading normally",
+                    path.name, e)
+        return None
+    return md if md and md.strip() else None
 
 
 def _long_pdf(path: Path) -> str | None:
@@ -129,6 +152,8 @@ def _docling():
 
 
 def _ocr_langs() -> str:
+    """Tesseract languages; "auto" (default) picks per page — see
+    fastpdf.page_langs."""
     from app.config import settings
     return settings.ocr_languages
 
@@ -189,9 +214,10 @@ def _ocr_image(path: Path) -> str:
     import pytesseract
     from PIL import Image
 
+    from app.pipeline import fastpdf
+
     t0 = time.perf_counter()
-    text = pytesseract.image_to_string(Image.open(str(path)),
-                                       lang=_ocr_langs())
+    text = fastpdf.image_text(Image.open(str(path)), _ocr_langs())
     log.info("OCR recovered %s chars in %.1fs", f"{len(text.strip()):,}",
              time.perf_counter() - t0)
     return text

@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from app import auth, store
 from app.pipeline import process, rank
 from app.pipeline.llm import chat, strip_fences
-from app.routes.ask import effect_notes, today
+from app.routes.ask import effect_notes, reference_notes, today
 
 router = APIRouter(prefix="/rti", tags=["rti"])
 
@@ -72,8 +72,11 @@ def _draft(req: RTIRequest, user: dict) -> dict:
                             "department": meta.get("department"),
                             "doc_type": meta.get("doc_type")})
         note = effect_notes(hit["text"])
+        ref = reference_notes(hit["text"], (store.get_document(d_id) or {})
+                              .get("markdown") or "")
         blocks.append(f"[{doc_no[d_id]}] {hit['text']}"
-                      + (f"\n(Date check: {note})" if note else ""))
+                      + (f"\n(Date check: {note})" if note else "")
+                      + (f"\n(Reference check: {ref}.)" if ref else ""))
 
     if not blocks:
         return {"draft": None, "sources": [],

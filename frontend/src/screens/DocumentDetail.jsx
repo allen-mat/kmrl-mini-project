@@ -78,13 +78,50 @@ function Section({ title, children }) {
   );
 }
 
-export default function DocumentDetail({ doc: initialDoc, onBack }) {
+export default function DocumentDetail({ doc: initialDoc, onBack, canEdit = true, onRemoved }) {
   const [doc, setDoc] = useState(initialDoc);
   const [similar, setSimilar] = useState(null);
   const [editing, setEditing] = useState(false);
   const [refs, setRefs] = useState(null);
   const [noting, setNoting] = useState(null);
   const [notingBusy, setNotingBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [reread, setReread] = useState(null); // null | "busy" | message
+  const [removeError, setRemoveError] = useState(null);
+
+  // Read the document again from its original (after an OCR or model
+  // improvement), then show the refreshed record once it's ready.
+  async function rereadDocument() {
+    setReread("busy");
+    const before = doc.processed_at;
+    try {
+      await api.reprocessDocument(doc.doc_id);
+      for (let k = 0; k < 600; k++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const fresh = await api.document(doc.doc_id);
+        // wait for the NEW record (the old one stays readable meanwhile)
+        if (fresh.processed_at !== before && fresh.status === "ready" && fresh.summary && fresh.department) {
+          setDoc(fresh);
+          setReread("Re-read finished: text, labels and summary are up to date.");
+          return;
+        }
+        if (fresh.status === "error") throw new Error(fresh.error || "re-read failed");
+      }
+      setReread("Still working in the background; check back shortly.");
+    } catch (e) {
+      setReread(e.message);
+    }
+  }
+
+  async function remove() {
+    setRemoveError(null);
+    try {
+      await api.removeDocument(doc.doc_id);
+      onRemoved?.(doc);
+    } catch (e) {
+      setRemoveError(e.message);
+    }
+  }
 
   useEffect(() => {
     api
@@ -148,7 +185,7 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
           </span>
         </div>
         <div className="mt-5 flex flex-wrap gap-2">
-          {doc.kind !== "cad" && (
+          {canEdit && doc.kind !== "cad" && (
             <button
               onClick={() => setEditing((v) => !v)}
               className="btn btn-quiet btn-sm"
@@ -156,7 +193,7 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
               {editing ? "Cancel" : "Fix labels"}
             </button>
           )}
-          {doc.kind !== "cad" && doc.markdown && (
+          {canEdit && doc.kind !== "cad" && doc.markdown && (
             <button
               onClick={draftNoting}
               disabled={notingBusy}
@@ -173,7 +210,53 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
               Download Markdown
             </DownloadButton>
           )}
+          {doc.kind !== "cad" && (
+            <DownloadButton path={`/documents/${doc.doc_id}/original`} filename={doc.filename}>
+              Download original
+            </DownloadButton>
+          )}
+          {canEdit && doc.kind !== "cad" && (
+            <button
+              type="button"
+              onClick={rereadDocument}
+              disabled={reread === "busy"}
+              className="btn btn-quiet btn-sm"
+              title="Read the original again with the current OCR and models"
+            >
+              {reread === "busy" ? "Re-reading…" : "Re-read document"}
+            </button>
+          )}
+          {canEdit && !doc.hidden && (
+            <button
+              type="button"
+              onClick={() => setConfirmRemove(true)}
+              className="btn btn-quiet btn-sm text-ink/60 hover:text-danger"
+            >
+              Remove from archive
+            </button>
+          )}
         </div>
+        {reread && reread !== "busy" && (
+          <p role="status" className="mt-3 text-sm text-ink/60">{reread}</p>
+        )}
+        {confirmRemove && (
+          <div role="alertdialog" aria-label="Confirm removal" className="mt-4 rounded-xl border border-line bg-raised/60 px-4 py-3 text-sm">
+            <p className="text-ink/80">
+              Remove this document? It stops appearing in search, answers and
+              listings. Nothing is deleted: restore it any time from
+              Documents → Removed.
+            </p>
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={remove} className="btn btn-primary btn-sm">
+                Remove
+              </button>
+              <button type="button" onClick={() => setConfirmRemove(false)} className="btn btn-quiet btn-sm">
+                Cancel
+              </button>
+            </div>
+            {removeError && <p className="mt-2 text-xs text-danger">{removeError}</p>}
+          </div>
+        )}
       </header>
 
       {editing && (

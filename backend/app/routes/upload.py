@@ -14,7 +14,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 
-from app import activity, auth, store
+from app.config import settings
+from app import activity, auth, originals, store
 from app.pipeline import convert
 from app.pipeline.process import _doc_id, process_file
 
@@ -24,10 +25,21 @@ log = activity.get_logger("upload")
 SUPPORTED = (convert.CAD_EXTENSIONS | convert.TEXT_DOC_EXTENSIONS
              | convert.IMAGE_EXTENSIONS)
 
+@router.get("/limits")
+def limits():
+    """What the upload screen may send: size cap and file extensions."""
+    return {"max_mb": settings.max_upload_mb,
+            "extensions": sorted(SUPPORTED)}
+
+
 def _process_in_background(named: Path, tmp_dir: Path, doc_id: str) -> None:
     # Reads the file in this thread (overlapping the model's work on earlier
     # uploads), then returns once the document is searchable; its summary
     # is filled in by the pipeline's worker afterwards.
+    try:
+        originals.keep(named, doc_id)
+    except OSError as e:
+        log.warning("Could not keep a copy of %s: %s", named.name, e)
     try:
         process_file(named, wait="searchable")
     except Exception as e:
@@ -57,11 +69,21 @@ async def upload(background: BackgroundTasks,
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="kmrl_upload_"))
     named = tmp_dir / safe_name
+    limit = settings.max_upload_mb * 1_048_576
+    size = 0
     try:
-        data = await file.read()
-        if not data:
+        # streamed to disk in 1 MB pieces: a huge file never sits in memory,
+        # and one over the limit is refused as soon as it crosses it
+        with open(named, "wb") as out:
+            while chunk := await file.read(1 << 20):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File is larger than {settings.max_upload_mb} MB")
+                out.write(chunk)
+        if size == 0:
             raise HTTPException(status_code=422, detail="File is empty")
-        named.write_bytes(data)
         doc_id = _doc_id(named)                # content hash — cheap
     except Exception:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -70,6 +92,11 @@ async def upload(background: BackgroundTasks,
     existing = store.get_document_summary(doc_id)
     if (existing and existing["status"] == "ready" and existing["chunks"]
             and (existing["department"] or existing["kind"] == "cad")):
+        if existing.get("hidden"):
+            # uploading a removed document again is how people undo it
+            store.set_removed(doc_id, False)
+            log.info("%s was removed earlier — restored it to the archive",
+                     safe_name, extra={"doc_id": doc_id})
         shutil.rmtree(tmp_dir, ignore_errors=True)
         log.info("%s is already in the archive (same content as %s) — "
                  "nothing to do", safe_name, existing["filename"],
@@ -79,12 +106,12 @@ async def upload(background: BackgroundTasks,
 
     store.save_pending(doc_id, safe_name)
     activity.start_job(doc_id, safe_name, source=user["username"],
-                       size=len(data))
+                       size=size)
     ahead = sum(1 for j in activity.jobs()
                 if j["status"] in ("queued", "running") and j["doc_id"] != doc_id)
     # (documents whose summary is still being written don't hold this one up)
     log.info("Received %s (%s) from %s — queued%s", safe_name,
-             _size(len(data)), user["username"],
+             _size(size), user["username"],
              f", {ahead} ahead of it" if ahead else "",
              extra={"doc_id": doc_id})
     auth.audit(user["username"], "upload", f"{safe_name} -> {doc_id} (queued)")

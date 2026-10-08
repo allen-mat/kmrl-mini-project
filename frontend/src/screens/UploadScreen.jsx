@@ -64,11 +64,26 @@ export default function UploadScreen() {
   const [error, setError] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const [openLog, setOpenLog] = useState(null);
+  const [limits, setLimits] = useState(null);
+  useEffect(() => {
+    api.uploadLimits().then(setLimits).catch(() => {});
+  }, []);
   const inputRef = useRef(null);
   const activity = useActivity();
 
   const patch = (key, changes) =>
     setItems((xs) => xs.map((i) => (i.key === key ? { ...i, ...changes } : i)));
+
+  // Checked here first so a file the server would refuse isn't uploaded at
+  // all (a 1 GB file would otherwise transfer completely before the 413).
+  function rejectReason(file) {
+    if (!limits) return null;
+    const ext = (file.name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
+    if (!limits.extensions.includes(ext)) return `Unsupported format: ${ext || file.name}`;
+    if (file.size === 0) return "File is empty";
+    if (file.size > limits.max_mb * 1048576) return `File is larger than ${limits.max_mb} MB`;
+    return null;
+  }
 
   async function handleFiles(fileList) {
     const files = Array.from(fileList || []).filter(Boolean);
@@ -77,18 +92,21 @@ export default function UploadScreen() {
     const batch = files.map((f, n) => ({
       key: `${Date.now()}-${n}-${f.name}`,
       file: f,
+      reject: rejectReason(f),
     }));
     setItems((xs) => [
-      ...batch.map(({ key, file }) => ({
+      ...batch.map(({ key, file, reject }) => ({
         key,
         filename: file.name,
         size: file.size,
-        phase: "uploading",
+        phase: reject ? "error" : "uploading",
+        error: reject || undefined,
         progress: 0,
       })),
       ...xs,
     ]);
-    await pool(batch, PARALLEL_UPLOADS, async ({ key, file }) => {
+    const toSend = batch.filter((b) => !b.reject);
+    await pool(toSend, PARALLEL_UPLOADS, async ({ key, file }) => {
       try {
         const res = await uploadWithProgress(file, (p) =>
           patch(key, { progress: p })
@@ -240,6 +258,7 @@ export default function UploadScreen() {
           type="file"
           multiple
           hidden
+          accept={limits?.extensions.join(",") || undefined}
           onChange={(e) => {
             handleFiles(e.target.files);
             e.target.value = "";

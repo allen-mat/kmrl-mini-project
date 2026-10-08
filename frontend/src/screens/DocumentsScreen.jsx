@@ -10,7 +10,10 @@ window.addEventListener("hashchange", () => {
   cameFromApp = true;
 });
 
-export default function DocumentsScreen() {
+const OFFICER_ROLES = ["officer", "admin"];
+
+export default function DocumentsScreen({ user }) {
+  const canEdit = OFFICER_ROLES.includes(user?.role);
   const [data, setData] = useState(null);
   const [stats, setStats] = useState(null);
   const [dept, setDept] = useState("");
@@ -20,7 +23,10 @@ export default function DocumentsScreen() {
   const [error, setError] = useState(null);
 
   const [dupes, setDupes] = useState(null);
-  const [reviewMode, setReviewMode] = useState(false);
+  const [view, setView] = useState("all"); // all | review | removed
+  const reviewMode = view === "review";
+  const [removed, setRemoved] = useState(null);
+  const [notice, setNotice] = useState(null); // {text, undoId}
   const [reviewQueue, setReviewQueue] = useState(null);
   const [filter, setFilter] = useState("");
 
@@ -34,7 +40,32 @@ export default function DocumentsScreen() {
       .reviewQueue()
       .then((r) => setReviewQueue(r.queue))
       .catch(() => {});
-  }, []);
+    if (canEdit)
+      api
+        .removedDocuments()
+        .then((r) => setRemoved(r.documents))
+        .catch(() => {});
+  }, [canEdit]);
+
+  async function reload() {
+    const [docs, rem] = await Promise.all([
+      api.documents(dept || null, dtype || null),
+      canEdit ? api.removedDocuments() : Promise.resolve(null),
+    ]);
+    setData(docs);
+    if (rem) setRemoved(rem.documents);
+    api.stats().then(setStats).catch(() => {});
+  }
+
+  async function restore(id, filename) {
+    try {
+      await api.restoreDocument(id);
+      setNotice({ text: `Restored ${filename}.` });
+      await reload();
+    } catch (e) {
+      setError(e.message);
+    }
+  }
 
   useEffect(() => {
     setLoading(true);
@@ -68,7 +99,9 @@ export default function DocumentsScreen() {
   }
 
   const needle = filter.trim().toLowerCase();
-  const docsToShow = (reviewMode ? reviewQueue || [] : data?.documents || []).filter(
+  const source =
+    view === "review" ? reviewQueue || [] : view === "removed" ? removed || [] : data?.documents || [];
+  const docsToShow = source.filter(
     (d) =>
       !needle ||
       [d.filename, d.summary, d.subject, d.department, d.doc_type]
@@ -81,6 +114,12 @@ export default function DocumentsScreen() {
       <DocumentDetail
         key={selected.doc_id}
         doc={selected}
+        canEdit={canEdit}
+        onRemoved={async (d) => {
+          setNotice({ text: `Removed ${d.filename} from the archive.`, undoId: d.doc_id, filename: d.filename });
+          window.location.hash = "documents";
+          await reload();
+        }}
         onBack={() => {
           // back to wherever the document was opened from (Search, Ask,
           // Insights…); a document opened from a pasted link has nowhere to
@@ -162,16 +201,17 @@ export default function DocumentsScreen() {
           className="inline-flex rounded-lg border border-line p-0.5"
         >
           {[
-            [false, "All documents"],
-            [true, `Needs review${reviewQueue != null ? ` (${reviewQueue.length})` : ""}`],
+            ["all", "All documents"],
+            ["review", `Needs review${reviewQueue != null ? ` (${reviewQueue.length})` : ""}`],
+            ...(canEdit && removed?.length ? [["removed", `Removed (${removed.length})`]] : []),
           ].map(([mode, text]) => (
             <button
-              key={String(mode)}
+              key={mode}
               role="tab"
-              aria-selected={reviewMode === mode}
-              onClick={() => setReviewMode(mode)}
+              aria-selected={view === mode}
+              onClick={() => setView(mode)}
               className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
-                reviewMode === mode
+                view === mode
                   ? "bg-raised text-ink"
                   : "text-ink/50 hover:text-ink"
               }`}
@@ -225,6 +265,25 @@ export default function DocumentsScreen() {
         </div>
       </div>
 
+      {notice && (
+        <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-raised/60 px-4 py-3 text-sm text-ink/80">
+          <span>{notice.text}</span>
+          <span className="flex gap-3">
+            {notice.undoId && (
+              <button
+                type="button"
+                className="font-medium text-brand hover:underline"
+                onClick={() => restore(notice.undoId, notice.filename)}
+              >
+                Undo
+              </button>
+            )}
+            <button type="button" className="text-ink/45 hover:text-ink" onClick={() => setNotice(null)}>
+              Dismiss
+            </button>
+          </span>
+        </div>
+      )}
       {error && <ErrorBox message={error} />}
       {loading && <Spinner label="Loading documents…" />}
 
@@ -234,13 +293,32 @@ export default function DocumentsScreen() {
             <div className="px-6 py-12 text-center text-sm text-ink/50">
               {needle || dept || dtype
                 ? "No documents match these filters."
-                : reviewMode
+                : view === "removed"
+                  ? "Nothing has been removed."
+                  : reviewMode
                   ? "Nothing needs review. Every label is either confident or already checked by a person."
                   : "No documents yet. Upload some, or organize a folder to bring its files in."}
             </div>
           )}
           <ul className="divide-y divide-line">
-            {docsToShow.map((doc) => (
+            {docsToShow.map((doc) =>
+              view === "removed" ? (
+                <li key={doc.doc_id} className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6">
+                  <div className="min-w-0">
+                    <div className="truncate text-[15px] text-ink/70">{doc.filename}</div>
+                    <div className="mt-1 text-xs text-ink/40">
+                      Not shown in search, answers or listings
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-quiet btn-sm shrink-0"
+                    onClick={() => restore(doc.doc_id, doc.filename)}
+                  >
+                    Restore
+                  </button>
+                </li>
+              ) : (
               <li key={doc.doc_id}>
                 <button
                   onClick={() => open(doc.doc_id)}
@@ -285,7 +363,8 @@ export default function DocumentsScreen() {
                   </div>
                 </button>
               </li>
-            ))}
+              ),
+            )}
           </ul>
         </div>
       )}

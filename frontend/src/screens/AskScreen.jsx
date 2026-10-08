@@ -66,6 +66,7 @@ export default function AskScreen({ user }) {
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState(null);
   const bottomRef = useRef(null);
+  const abortRef = useRef(null);
 
   const refreshConvs = () =>
     api.conversations().then((r) => setConvs(r.conversations)).catch(() => {});
@@ -129,10 +130,13 @@ export default function AskScreen({ user }) {
         return copy;
       });
 
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       await askStream(
         { question: q, conversation_id: convId },
         {
+          signal: controller.signal,
           onSources: (msg) => {
             setConvId(msg.conversation_id);
             patchLast((last) => ({ ...last, sources: msg.sources }));
@@ -143,10 +147,19 @@ export default function AskScreen({ user }) {
         },
       );
     } catch (e) {
-      failed = true;
-      setError(e.message);
-      setMessages((m) => m.slice(0, -1)); // drop the empty assistant bubble
+      if (e.name === "AbortError") {
+        // stopped by the person: keep what was written so far
+        patchLast((last) => ({
+          ...last,
+          content: (last.content || "").trimEnd() + (last.content ? "\n\n" : "") + "*Stopped.*",
+        }));
+      } else {
+        failed = true;
+        setError(e.message);
+        setMessages((m) => m.slice(0, -1)); // drop the empty assistant bubble
+      }
     } finally {
+      abortRef.current = null;
       if (!failed) {
         patchLast((last) => ({ ...last, pending: false }));
       }
@@ -291,13 +304,23 @@ export default function AskScreen({ user }) {
               <span className="text-xs text-ink/35">
                 ⌘/Ctrl + Enter to send
               </span>
-              <button
-                type="submit"
-                disabled={streaming || !question.trim()}
-                className="btn btn-primary btn-sm"
-              >
-                {streaming ? "Answering…" : "Ask"}
-              </button>
+              {streaming ? (
+                <button
+                  type="button"
+                  onClick={() => abortRef.current?.abort()}
+                  className="btn btn-quiet btn-sm"
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!question.trim()}
+                  className="btn btn-primary btn-sm"
+                >
+                  Ask
+                </button>
+              )}
             </div>
           </form>
         </div>

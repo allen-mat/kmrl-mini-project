@@ -140,6 +140,13 @@ export const api = {
   },
 
   document: (docId) => request(`/documents/${docId}`),
+  removeDocument: (docId) =>
+    request(`/documents/${docId}/remove`, { method: "POST" }),
+  restoreDocument: (docId) =>
+    request(`/documents/${docId}/restore`, { method: "POST" }),
+  removedDocuments: () => request("/documents/removed"),
+  reprocessDocument: (docId) =>
+    request(`/documents/${docId}/reprocess`, { method: "POST" }),
 
   ask: (question, { department, docType, k = 6, conversationId } = {}) =>
     request("/ask", {
@@ -187,6 +194,7 @@ export const api = {
     request(`/documents/duplicates?threshold=${threshold}`),
 
   calendarLinks: () => request("/calendar/links"),
+  uploadLimits: () => request("/upload/limits"),
   organizeFolders: () => request("/organize/folders"),
   organizePlan: (folder) =>
     request("/organize/plan", {
@@ -205,11 +213,12 @@ export const api = {
 
 // Streamed ask: POSTs to /ask/stream and invokes callbacks as SSE events
 // arrive. Returns when the stream closes.
-export async function askStream(payload, { onSources, onToken, onDone, onError }) {
+export async function askStream(payload, { onSources, onToken, onDone, onError, signal }) {
   const res = await fetch(`${BASE}/ask/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(payload),
+    signal,
   });
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));

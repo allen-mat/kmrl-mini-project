@@ -24,7 +24,10 @@ from app.pipeline import embed
 
 log = activity.get_logger("search")
 
-_WORD = re.compile(r"[a-zA-Z0-9]{3,}")
+# Latin words of 3+ characters, and Malayalam words of 2+ (a Malayalam
+# syllable is several code points). Latin-only tokens left every Malayalam
+# word out of the keyword half of search.
+_WORD = re.compile(r"[a-zA-Z0-9]{3,}|[\u0D00-\u0D7F\u200c\u200d]{2,}")
 _STOP = {"the", "and", "for", "with", "about", "what", "which", "were",
          "was", "are", "this", "that", "from", "have", "has", "does",
          "how", "when", "where", "who", "why", "any", "all", "into"}

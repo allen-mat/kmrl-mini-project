@@ -41,7 +41,11 @@ _SYSTEM = (
     "When the question asks for a count, total, ranking or comparison "
     "across many items, and the passages may not cover all of them, "
     "answer from what they show and say plainly that it covers only those "
-    "passages, not the whole document."
+    "passages, not the whole document. "
+    "If a passage says the information asked for is in an annexure, "
+    "schedule or another document (\"details given in Annexure 1\") that "
+    "is not among the passages, say so and name it, rather than only "
+    "saying it isn't mentioned."
 )
 
 _CONDENSE = (
@@ -113,6 +117,35 @@ def effect_notes(text: str) -> str:
                          "is not yet in force; what applies today is the "
                          "position before it.")
     return " ".join(dict.fromkeys(notes))
+
+
+_REF_TO = re.compile(
+    r"\b(annexure|annex|schedule|appendix|exhibit|enclosure)\s*[-–:]?\s*"
+    r"(\d+|[IVX]+|[A-Z])\b", re.I)
+
+
+def reference_notes(text: str, full_doc: str) -> str:
+    """Notes for annexures/schedules a passage points to that the document's
+    text doesn't contain.
+
+    Asked for the rent in an agreement whose passage says "details given in
+    Annexure 1", the model only said the rent wasn't mentioned, though told
+    to name the annexure. An annexure counts as present when the document
+    has a heading line for it.
+    """
+    notes = []
+    for m in _REF_TO.finditer(text):
+        label, num = m.group(1), m.group(2)
+        # its own heading: a line holding just the label, or the label and a
+        # title ("Annexure 1: List of services") — not a wrapped sentence
+        # that happens to start with it ("Annexure 1 for the purpose of…")
+        heading = re.compile(
+            r"(?im)^[#*\s]*%s\s*[-–:]?\s*%s\s*(?:[:\-–.]\s*[A-Z][^\n]{0,80})?"
+            r"[\s*]*$" % (re.escape(label), re.escape(num)))
+        if not heading.search(full_doc):
+            notes.append(f"this passage refers to {label.title()} {num}, which "
+                         "is not part of this document's text in the archive")
+    return "; ".join(dict.fromkeys(notes))
 
 
 def _standalone_question(question: str, history: list[dict]) -> str:
@@ -204,11 +237,20 @@ def _merge(*lists: list[dict], k: int, per_doc: int = 2) -> list[dict]:
     return out[:k]
 
 
-def _prune(hits: list[dict], keep_all: bool = False) -> list[dict]:
+# "When is X due, and who are the parties?" — the second part's passage
+# usually ranks third or lower, below the cut, so two-part questions keep
+# four passages.
+_MULTI_PART = re.compile(r"(\?.+\?)|(,?\s+and\s+(who|what|when|where|which|"
+                         r"how|why|is|are|does|do)\b)", re.I)
+
+
+def _prune(hits: list[dict], keep_all: bool = False,
+           question: str = "") -> list[dict]:
     if not settings.reranker_model or keep_all:
         return hits                 # blended scores aren't calibrated for it
+    floor = 4 if _MULTI_PART.search(question) else _MIN_PASSAGES
     kept = [h for i, h in enumerate(hits)
-            if i < _MIN_PASSAGES or h["score"] >= _MIN_SCORE]
+            if i < floor or h["score"] >= _MIN_SCORE]
     if len(kept) < len(hits):
         log.info("Context: %d passage%s, dropped %d the reranker scored as "
                  "irrelevant", len(kept), "" if len(kept) == 1 else "s",
@@ -244,8 +286,10 @@ def _gather(query: str, req: AskRequest, history: list[dict] | None = None):
             if n < total:
                 coverage = {"read": n, "total": total,
                             "filename": hits[0]["metadata"].get("filename")}
-    hits = _prune(hits, keep_all=wide)
+    hits = _prune(hits, keep_all=wide, question=req.question)
     sources, doc_no, blocks = [], {}, []
+    missing_refs: list[str] = []
+    summarised: set[str] = set()
     for hit in hits:
         meta = hit["metadata"]
         d_id = meta.get("doc_id", "?")
@@ -265,23 +309,69 @@ def _gather(query: str, req: AskRequest, history: list[dict] | None = None):
         label = f"{fname} — {meta.get('department')}/{meta.get('doc_type')}"
         if meta.get("subject"):
             label += f" — {meta['subject']}"
+        # the first passage from each document also carries the document's
+        # summary: who the parties are, who signed, the dates and amounts.
+        # Retrieval matches the question's wording, so "who are the two
+        # parties?" fetched clauses that say "the second party shall…" and
+        # never the noisy stamp-paper page that names them; the summary does.
+        summary = ""
+        if d_id not in summarised:
+            summarised.add(d_id)
+            rec = store.get_document_summary(d_id) or {}
+            if rec.get("summary"):
+                summary = f"\n(Summary of this document: {rec['summary']})"
         note = effect_notes(hit["text"])
+        ref = reference_notes(hit["text"], _doc_text(d_id))
+        if ref:
+            missing_refs.append(ref)
         blocks.append(f"[{doc_no[d_id]}] (from {label})\n{hit['text']}"
-                      + (f"\n(Date check: {note})" if note else ""))
+                      + summary
+                      + (f"\n(Date check: {note})" if note else "")
+                      + (f"\n(Reference check: {ref}.)" if ref else ""))
     if coverage:
         # no numbers here: given "5 of the 161 passages" the model reported
         # "at least 161 stations"
         blocks.append(f"(Only part of {coverage['filename']} is shown above; "
                       "the document continues beyond these passages.)")
+    if coverage is None and missing_refs:
+        coverage = {"refs": missing_refs}
+    elif coverage is not None and missing_refs:
+        coverage["refs"] = missing_refs
     return sources, blocks, coverage
 
 
-def _coverage_note(coverage: dict | None) -> str:
+def _doc_text(doc_id: str) -> str:
+    rec = store.get_document(doc_id) or {}
+    return rec.get("markdown") or ""
+
+
+_NOT_FOUND = re.compile(
+    r"not (explicitly )?(mentioned|specified|stated|provided|given|included|"
+    r"available)|does not (specify|mention|state|provide|include|say)|"
+    r"no (information|mention|details)", re.I)
+
+
+def _coverage_note(coverage: dict | None, answer: str = "") -> str:
+    """Notes the system adds to an answer itself, rather than trusting the
+    model to: how much of a long document was read, and — when the answer
+    found nothing — an annexure the passages point to that the archive
+    doesn't hold (the model, though told to, didn't mention it)."""
     if not coverage:
         return ""
-    return (f"\n\n*Based on {coverage['read']} of the {coverage['total']} "
-            f"passages in {coverage['filename']}; a complete count or ranking "
-            "needs the whole document.*")
+    out = ""
+    if "read" in coverage:
+        out += (f"\n\n*Based on {coverage['read']} of the {coverage['total']} "
+                f"passages in {coverage['filename']}; a complete count or "
+                "ranking needs the whole document.*")
+    refs = coverage.get("refs")
+    if refs and _NOT_FOUND.search(answer):
+        labels = sorted({m.group(0).title() for r in refs
+                         for m in _REF_TO.finditer(r)})
+        out += (f"\n\n*The document says these details are in "
+                f"{' and '.join(labels)}, which is not part of the copy in the "
+                "archive. Upload the full document, including the annexure, to "
+                "get an answer.*")
+    return out
 
 
 def _prompt(question: str, blocks: list[str], history: list[dict]) -> str:
@@ -344,7 +434,8 @@ def _ask_once(req: AskRequest, conv: dict, history: list[dict]) -> dict:
         return {"answer": None, "sources": [], "conversation_id": conv["id"],
                 "note": "nothing indexed matches — upload documents first"}
     answer = chat(_prompt(req.question, blocks, history),
-                  system=_SYSTEM, temperature=0.1) + _coverage_note(coverage)
+                  system=_SYSTEM, temperature=0.1)
+    answer += _coverage_note(coverage, answer)
     chatstore.add_message(conv["id"], "user", req.question)
     chatstore.add_message(conv["id"], "assistant", answer, sources)
     return {"answer": answer, "sources": sources,
@@ -364,6 +455,8 @@ def ask_stream(req: AskRequest, user: dict = auth.Viewer):
         log.info("%s asks: “%s”", user["username"], req.question[:160])
         busy = process.interactive()
         busy.__enter__()        # queued summaries wait until this answer ends
+        parts: list[str] = []
+        finished = False
         try:
             query = _standalone_question(req.question, history)
             sources, blocks, coverage = _gather(query, req, history)
@@ -376,17 +469,18 @@ def ask_stream(req: AskRequest, user: dict = auth.Viewer):
                                   "upload documents first."})
                 yield ev({"type": "done", "conversation_id": conv["id"]})
                 return
-            parts = []
             for delta in chat_stream(_prompt(req.question, blocks, history),
                                      system=_SYSTEM, temperature=0.1):
                 parts.append(delta)
                 yield ev({"type": "token", "text": delta})
-            if coverage:
-                parts.append(_coverage_note(coverage))
-                yield ev({"type": "token", "text": parts[-1]})
+            note = _coverage_note(coverage, "".join(parts))
+            if note:
+                parts.append(note)
+                yield ev({"type": "token", "text": note})
             answer = "".join(parts)
             chatstore.add_message(conv["id"], "user", req.question)
             chatstore.add_message(conv["id"], "assistant", answer, sources)
+            finished = True
             log.info("Answered from %d source%s in %.1fs", len(sources),
                      "" if len(sources) == 1 else "s",
                      time.perf_counter() - t0,
@@ -397,6 +491,19 @@ def ask_stream(req: AskRequest, user: dict = auth.Viewer):
             yield ev({"type": "error", "detail": str(e)})
         finally:
             busy.__exit__()
+            if not finished and parts:
+                # the person pressed Stop (the connection closed mid-answer):
+                # keep the turn, so the thread reads the same after a reload
+                chatstore.add_message(conv["id"], "user", req.question)
+                chatstore.add_message(conv["id"], "assistant",
+                                      "".join(parts).rstrip()
+                                      + "\n\n*Stopped.*", sources)
+                log.info("Answer stopped by %s after %d pieces",
+                         user["username"], len(parts))
+            elif not finished and not history:
+                # stopped before a word was written: don't leave an empty
+                # conversation in the history
+                chatstore.delete_conversation(conv["id"], user["username"])
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",
