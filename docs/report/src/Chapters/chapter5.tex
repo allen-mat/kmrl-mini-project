@@ -1,0 +1,105 @@
+\chapter{Results and Discussions}
+
+This chapter presents the results and discussions of the KMRL Document Intelligence system. The system integrates document ingestion, conversion, classification, summarization, entity extraction, embedding generation, storage, and intelligent retrieval into a unified workflow. The implementation provides a web-based interface for interacting with the document-processing and search functions, while the backend coordinates the processing modules and storage components.
+
+The results are discussed in terms of the implemented features, document-processing workflow, retrieval capabilities, application outputs, and available testing evidence. The discussion also identifies the current limitations of the system and areas that require further evaluation.
+
+\FloatBarrier
+\section{System Implementation Results}
+
+KMRL Document Intelligence has been implemented as a modular document-processing and retrieval system. Its main components include a React-based frontend, a FastAPI backend, document-processing modules, local language-model integration, SQLite metadata storage, and ChromaDB vector storage.
+
+The document ingestion workflow accepts supported files and processes them through the appropriate conversion methods. The conversion stage prepares supported document content in Markdown format, which is then used by the classification, summarization, entity extraction, and indexing stages. This common representation helps maintain a consistent processing workflow across supported input types.
+\newpage
+The classification component assigns document attributes using the configured taxonomy. The summarization and entity extraction components provide additional information about processed documents. These outputs can be used alongside document metadata to support organization and retrieval.
+
+The embedding and indexing components prepare document chunks for semantic search. ChromaDB stores the vector representations, while SQLite maintains document metadata and related records. The retrieval component combines semantic and keyword-based search, followed by reranking where configured. The retrieval-augmented generation workflow uses retrieved document content as context for generating responses to user queries.
+
+The system also includes application-level functions such as authentication, audit logging, document organization, and an optional inbox watcher. Together, these components provide an integrated workflow for processing and accessing information from a document collection.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Figures/03b_documents_register.png}
+    \caption{Documents Interface Showing Indexed Document Records}
+    \label{fig:results_documents_interface}
+\end{figure}
+
+The Documents interface provides an overview of the records processed by the system.
+In the captured application state, the interface displays 15 indexed documents distributed
+across 9 departments and 8 document types. It also provides filtering options for
+departments and document types, allowing users to inspect the processed document
+collection.
+
+The document details interface provides access to the information extracted from an
+individual document. The captured result includes the document summary, key points,
+reference numbers, amounts, dates, and related documents. This demonstrates how
+processed document content can be presented in a structured form after ingestion and
+analysis.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.90\textwidth]{Figures/07_search_results.png}
+    \caption{Search Results Using Semantic and Keyword Retrieval}
+    \label{fig:results_search}
+\end{figure}
+
+The Search interface demonstrates the retrieval capability of the system. A natural-language query can be submitted and the system returns documents ranked according to their relevance to the query. In the captured result, five documents and eight passages were searched, with the best matching result receiving a relevance score of 73 percent. The results include document metadata and extracted text passages that help the user identify the relevant source.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.90\textwidth]{Figures/08_rag_question_answer.png}
+    \caption{Question Answering Using Retrieved Document Context}
+    \label{fig:results_ask}
+\end{figure}
+
+The Ask interface demonstrates the retrieval-augmented question-answering capability. The user can ask a question about the document collection, after which the system generates a response using retrieved document content. The captured result shows source references associated with the generated answer, allowing the user to trace the response back to the indexed documents.
+
+The results demonstrate that the system can combine document retrieval with language-model-based response generation rather than relying only on direct keyword matching. This provides a more convenient way of obtaining information from multiple documents while retaining references to the source material.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.90\textwidth]{Figures/03_application_dashboard.png}
+    \caption{Insights Interface Showing Document Collection Analytics}
+    \label{fig:results_insights}
+\end{figure}
+
+The Insights interface provides an overview of the processed document collection and extracted information. In the captured application state, 15 documents are indexed and the displayed average classification confidence is 95 percent. The interface also presents identified deadlines, department-wise distribution, document-type distribution, and documents processed over time. These outputs demonstrate how information extracted during document processing can be used to provide higher-level insights into the document collection.
+
+\FloatBarrier
+\section{Testing and Discussion}
+
+Testing is required to verify that the individual modules and integrated workflow operate as expected. The project includes backend tests covering relevant application and processing functions. The project field guide records a test snapshot of 55 passing backend tests out of 55 at the documented codebase state. This result represents the tests recorded at that point in development and should be updated if further tests have been added or if the test suite has changed.
+
+The system's testing can be discussed under the following areas:
+
+\begin{itemize}
+    \item \textbf{Document Ingestion and Conversion:} Verifies that supported files are accepted and processed through the appropriate conversion methods.
+
+    \item \textbf{Classification:} Checks that classification output follows the configured taxonomy and that validation or fallback behavior is applied when required.
+
+    \item \textbf{Summarization and Entity Extraction:} Checks that the processing components produce summaries and extracted information from the available document content.
+
+    \item \textbf{Embedding and Storage:} Verifies that document chunks and their vector representations are indexed and associated with the appropriate document metadata.
+
+    \item \textbf{Search and Retrieval:} Evaluates whether relevant passages can be retrieved through semantic and keyword-based search and whether reranking produces an appropriate result order.
+
+    \item \textbf{Question Answering:} Checks whether the retrieval-augmented generation workflow uses retrieved document content as context and provides source references where supported.
+
+    \item \textbf{Application and Access Control:} Verifies frontend-backend communication, authentication, protected operations, and audit logging.
+\end{itemize}
+The project field guide also records a development snapshot containing 13 documents and 182 indexed chunks. These figures describe the documented state of the project at the time of that snapshot and are not intended to represent the maximum capacity of the system. The screenshots presented in this chapter represent a later captured application state and therefore may contain different document counts and interface statistics.
+
+\FloatBarrier
+\subsection{Limitations and Evaluation}
+
+The performance and usefulness of a document intelligence system depend on the quality of its input documents, the conversion methods, the classification taxonomy, the embedding model, the retrieval configuration, and the language model used for response generation. Scanned or poorly structured documents may produce incomplete extracted content, which can affect later processing stages. Classification results may also require review when documents contain ambiguous or insufficient information.
+
+The relevance of retrieved passages depends on the selected chunking strategy, embedding quality, keyword matching, and reranking configuration. Retrieval-augmented generation is dependent on the quality of the retrieved context and may not provide a complete response when the source collection does not contain sufficient information. Local model performance can also vary with the available hardware and selected model configuration.
+
+The current project evaluation should therefore be supported by actual test outputs and representative examples. Quantitative measures such as conversion success rate, classification accuracy, retrieval precision, response latency, and resource usage should only be included when they have been measured using a defined test dataset and evaluation procedure.
+
+The captured application results provide qualitative evidence of the implemented functionality, including document indexing, document classification, semantic retrieval, source-supported question answering, and document-level insights. However, the displayed values represent the particular document collection used during testing and should not be interpreted as general performance guarantees.
+
+\par
+This chapter discussed the implemented features and available testing evidence of KMRL Document Intelligence. The results demonstrate the integration of document processing, storage, retrieval, question answering, and analytical components into a single application. The identified limitations and evaluation requirements provide a basis for further improvement and future development.
+\FloatBarrier

@@ -1,0 +1,62 @@
+
+\chapter{Introduction}
+
+The increasing volume of digital documents generated and maintained by organizations creates challenges in storing, organizing, retrieving, and understanding information. Large collections of reports, technical records, administrative documents, and other files may be distributed across different formats and storage locations. Finding relevant information in such collections can require considerable manual effort, particularly when documents are not consistently classified or indexed.
+
+Kochi Metro Rail Limited (KMRL), like other infrastructure and public transport organizations, may work with diverse documents related to its operations, administration, planning, and technical activities. KMRL Document Intelligence is a local-first document intelligence system designed to make document collections easier to organize, search, and understand. The system combines document processing, machine learning-based classification, summarization, semantic search, and retrieval-augmented generation within a unified workflow.
+
+The system accepts supported document formats and processes them into a consistent representation for further analysis. It uses classification and summarization techniques to organize and describe document content. The extracted information is then indexed to support search and retrieval. By combining vector-based retrieval with keyword-based search and reranking, the system is designed to help users locate relevant information and obtain responses grounded in source documents.
+
+\section{Background}
+
+Organizations maintain documents in multiple formats, including PDF files, office documents, text files, and scanned images. These documents may contain important information, but retrieving specific details from a large collection can be difficult when the files are not systematically organized. Traditional file management approaches often depend on folder structures, filenames, and manually assigned categories. Such approaches can make it challenging to discover information based on the actual content of a document.
+
+Document intelligence applies techniques from document processing, information retrieval, and artificial intelligence to improve the way information is extracted and accessed. Optical character recognition, text extraction, natural language processing, machine learning, and semantic search can be used to process documents and make their contents more accessible. These techniques can reduce dependence on manual document handling and support more effective information retrieval.
+
+KMRL Document Intelligence is developed as a local-first system that processes documents through a sequence of operations. The system converts supported files into Markdown, classifies their contents, generates summaries, extracts relevant entities, and creates embeddings for retrieval. Document metadata and records are maintained using SQLite, while ChromaDB is used for vector storage. A hybrid retrieval process combines vector search and BM25-based keyword search, with reranking to improve the relevance of retrieved results. The system also supports retrieval-augmented generation, allowing responses to be produced using retrieved document content.
+
+The project uses a React-based frontend and a FastAPI backend, with local language-model execution supported through tools such as Ollama or MLX. This architecture is intended to support document processing and retrieval while keeping the core workflow local to the deployment environment.
+
+\section{Problem Definition}
+
+The project addresses the difficulty of efficiently organizing, searching, and retrieving useful information from large collections of documents stored in different formats. Manual classification and keyword-based file searching may not adequately support queries that depend on the meaning or context of document content. The aim of KMRL Document Intelligence is to develop a local-first system that automates document processing, classification, summarization, indexing, and intelligent retrieval to make organizational documents more accessible.
+
+\section{Scope and Motivation}
+
+The scope of the project includes the development of a document intelligence workflow for ingesting, processing, organizing, and retrieving information from supported digital documents. The system includes document conversion, classification, summarization, entity extraction, embedding generation, metadata storage, and hybrid search. It also includes a user interface and backend services for interacting with the document-processing and retrieval components. Certain file types, including CAD assets, can be catalogued, while supported DXF content can be processed for text and layer information where applicable.
+
+The motivation for the project is to reduce the effort required to locate and understand information within document collections. By combining document processing with semantic and keyword-based retrieval, the system aims to support searches based on both specific terms and the meaning of a query. The local-first approach also provides an architecture in which document processing and language-model operations can be carried out using locally hosted components, depending on the deployment configuration.
+
+\section{Objectives}
+
+The main objectives of the project are:
+
+\begin{itemize}
+    \item To develop a document ingestion workflow that supports multiple file formats and converts supported documents into a consistent Markdown representation.
+    \item To implement automated document classification using machine learning techniques and a defined classification taxonomy.
+    \item To generate concise document summaries and extract relevant entities to support document understanding.
+    \item To create embeddings and store document information for efficient semantic retrieval using a vector database.
+    \item To implement hybrid search by combining vector-based retrieval, keyword-based retrieval, and reranking.
+    \item To provide a user interface and retrieval-augmented generation workflow that helps users access relevant document information with references to source content.
+\end{itemize}
+
+\section{Challenges}
+
+The development of a document intelligence system involves challenges related to the variety and quality of input files, including scanned documents and files with complex layouts. Extracting consistent text and metadata from different formats requires suitable conversion and validation methods. Other challenges include assigning reliable categories, creating meaningful document chunks and embeddings, retrieving relevant information for different query types, and generating responses that remain grounded in the available source documents. Running language models and processing tools locally also requires consideration of available computational resources.
+
+\section{Assumptions}
+
+The system assumes that users provide documents in supported formats and that the files are accessible to the document ingestion process. The quality of extracted information depends on the quality, structure, and readability of the source documents. Classification and retrieval results depend on the configured taxonomy, processing methods, embedding model, and available document content. The project is designed for a local-first deployment, with the availability and performance of local language models depending on the underlying hardware and software configuration.
+
+\section{Societal / Industrial Relevance}
+
+KMRL Document Intelligence is relevant to organizations that maintain large collections of digital documents and require efficient access to information. In an infrastructure and public transport environment, documents may include technical records, reports, administrative files, and operational information. A system that supports automated organization and content-based retrieval can help users locate relevant records without relying exclusively on manual browsing or exact filename matching.
+
+The project also demonstrates the application of artificial intelligence, natural language processing, information retrieval, and database technologies to an organizational document-management problem. Its local-first architecture provides an approach for deployments where local processing is preferred or where document access and data-handling requirements need to be considered. The system can serve as a foundation for further work in document analytics, knowledge management, and intelligent information access.
+
+\section{Organization of the Report}
+
+This report is organized into six chapters. Chapter 1 introduces the project, including its background, problem definition, scope, motivation, objectives, challenges, assumptions, and relevance. Chapter 2 presents the literature survey and discusses related work in document processing, classification, semantic search, and retrieval-based systems. Chapter 3 describes the system analysis and design, including requirements, architecture, workflow, and data organization. Chapter 4 explains the implementation of the major system components and their integration. Chapter 5 presents the results and discussions based on the implemented features and available testing evidence. The final chapter summarizes the project and describes its possible future scope.
+
+\par
+This chapter introduced the motivation and purpose of KMRL Document Intelligence and outlined the problem addressed, the project objectives, its scope, and its relevance. The following chapters describe the related work, system design, implementation, and evaluation of the project.

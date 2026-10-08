@@ -1,0 +1,170 @@
+%% RSET Project / Seminar LaTex Template Version 1.0 - November 2023
+
+\documentclass[12pt,a4paper,titlepage]{report}
+
+\usepackage{graphicx}
+\usepackage[left=2.8cm, right=2.2cm, top=3cm, bottom=2.5cm]{geometry}
+\usepackage{latexsym}		% to get LASY symbols
+\usepackage{epsfig}			% to insert PostScript figures
+\usepackage{eufrak}
+\usepackage{type1cm}
+\usepackage{newsec}
+\usepackage{titlesec}
+\usepackage{longtable}
+\usepackage{url}
+\usepackage[export]{adjustbox}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{pdfpages}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{needspace}
+\usepackage{etoolbox}
+\usepackage{acro}
+\usepackage{subcaption}
+\usepackage{array}
+\usepackage{pdflscape}
+\usepackage{afterpage}
+
+% Wide diagram on its own landscape page, placed after the current page so
+% the text keeps flowing. Args: image, caption, label.
+\newcommand{\landfig}[3]{\afterpage{\begin{landscape}\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth,height=0.86\textheight,keepaspectratio]{#1}
+    \caption{#2}\label{#3}
+\end{figure}\end{landscape}}}
+
+% Ragged-right paragraph column: no stretched word gaps in narrow cells
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\definecolor{customgreen}{rgb}{0,0.6,0}
+\definecolor{customgray}{rgb}{0.5,0.5,0.5}
+\definecolor{custommauve}{rgb}{0.6,0,0.8}
+
+\lstdefinelanguage{HTML}{
+	sensitive=true,
+	keywords={},
+	otherkeywords={<, >, /},
+	morecomment=[s]{<!--}{-->},
+	morestring=[b]"
+}
+
+\lstset{ 
+	basicstyle=\small,
+	breaklines=true,
+	commentstyle=\color{customgreen},
+	firstnumber=1,
+	frame=single,
+	keepspaces=true,
+	keywordstyle=\color{blue},
+	numbers=left,
+	numbersep=10pt,
+	numberstyle=\tiny\color{customgray},
+	rulecolor=\color{black},
+	showspaces=false,
+	showstringspaces=false,
+	showtabs=false,
+	stepnumber=1,
+	stringstyle=\color{custommauve},
+	tabsize=2,
+	title=\lstname
+}
+
+\titleformat{\chapter}[display]
+{\normalfont\Large\bfseries\centering}{\chaptertitlename\
+	\thechapter}{25pt}{\Large}
+
+\titleformat{\section}
+{\normalfont\bfseries}{\noindent\thesection}{20pt}{}
+
+\titleformat{\subsection}
+{\normalfont\small\bfseries}{\thesubsection}{15pt}{\small}
+
+\titlespacing*{\chapter}{0pt}{0pt}{40pt}
+
+% Prevent section headings from being stranded at the bottom of a page.
+\pretocmd{\section}{\needspace{8\baselineskip}}{}{}
+\pretocmd{\subsection}{\needspace{6\baselineskip}}{}{}
+
+\setlength{\emergencystretch}{3em}
+
+\begin{document}
+
+\thispagestyle{empty}
+
+\input{Chapters/titlepage.tex}
+
+\renewcommand{\baselinestretch}{1.5}\normalsize
+
+\newpage
+
+%\renewcommand\abstractname{ACKNOWLEDGEMENTS}
+\pagenumbering{roman}
+\setcounter{page}{1}
+\input{Chapters/acknowledgements.tex}
+
+\newpage
+
+\renewcommand{\baselinestretch}{1.5}\normalsize
+
+\input{Chapters/abstract.tex}
+
+\newpage
+
+\normalsize{}
+
+\tableofcontents
+
+\newpage
+
+\input{Chapters/abbreviations.tex}
+
+\newpage
+
+\listoffigures
+\addcontentsline{toc}{chapter}{List of Figures}
+
+\newpage
+
+\listoftables
+\addcontentsline{toc}{chapter}{List of Tables}
+
+\newpage
+
+\cleardoublepage
+
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\input{Chapters/introduction.tex}
+
+\input{Chapters/lit_survey.tex}
+
+\input{Chapters/chapter3.tex}
+
+\input{Chapters/design_modelling.tex}
+
+\input{Chapters/chapter4.tex}
+
+\input{Chapters/chapter5.tex}
+
+\input{Chapters/conclusion.tex}
+\clearpage
+
+\renewcommand{\bibname}{References}
+
+\addcontentsline{toc}{chapter}{References}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+%\input{Chapters/list_of_publications.tex}
+
+\input{Appendices/appendix_A.tex}
+
+\input{Appendices/appendix_B.tex}
+
+\input{Appendices/co_po_pso_mapping.tex}
+
+\end{document}

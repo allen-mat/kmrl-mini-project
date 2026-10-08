@@ -1,0 +1,301 @@
+\chapter{System Analysis and Design}
+
+This chapter describes the analysis and design of KMRL Document Intelligence. The system is designed to process documents in different formats and make their information accessible through automated classification, summarization, indexing, and intelligent retrieval. The design combines a web-based user interface, backend services, document-processing modules, databases, and locally hosted language models.
+
+The system follows a modular architecture in which each major operation is handled by a separate component. This approach supports the processing of documents through a sequence of stages, from ingestion and conversion to indexing and retrieval. The architecture also separates document metadata from vector representations and provides interfaces through which users can interact with the system.
+
+\FloatBarrier
+
+\section{System Requirements and Analysis}
+
+The requirements of KMRL Document Intelligence are based on the need to process, organize, and retrieve information from a collection of digital documents. The system accepts supported file formats, extracts their content, assigns categories, generates summaries, and indexes the processed information for search. Users can then search the collection and retrieve relevant content through the application interface.
+
+\FloatBarrier
+
+\subsection*{Functional Requirements}
+
+The functional requirements describe the operations that the system is expected to perform.
+
+\begin{enumerate}
+    \item \textbf{Document Ingestion:} The system shall accept supported document files for processing. It shall identify the input type and direct each file to the appropriate processing method.
+
+    \item \textbf{Document Conversion:} The system shall convert supported documents into a consistent Markdown representation to support further processing. Conversion methods may include text extraction, document parsing, and optical character recognition where applicable.
+
+    \item \textbf{Document Classification:} The system shall classify processed documents using relevant categories such as department, document type, date, and subject. Classification output shall be checked against the configured taxonomy.
+
+    \item \textbf{Summarization and Entity Extraction:} The system shall generate summaries of document content and extract relevant entities to support document understanding and retrieval.
+
+    \item \textbf{Document Indexing:} The system shall divide document content into suitable chunks, generate embeddings, and store vector representations for semantic retrieval.
+
+    \item \textbf{Document Search:} The system shall support retrieval using semantic similarity and keyword-based search. The retrieval process shall combine relevant results and support reranking.
+
+    \item \textbf{Question Answering:} The system shall support retrieval-augmented generation by providing retrieved document content as context for answering user queries.
+
+    \item \textbf{Metadata Management:} The system shall maintain document metadata and related records to support organization, filtering, and retrieval.
+
+    \item \textbf{User Interaction:} The system shall provide a web-based interface through which users can interact with the document-processing and retrieval functions.
+
+    \item \textbf{Monitoring and Audit:} The system shall support authentication and audit logging for relevant user and system activities.
+\end{enumerate}
+
+\FloatBarrier
+
+\begin{table}[H]
+    \centering
+    \caption{Functional Requirements of KMRL Document Intelligence}
+    \label{tab:functional_requirements}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{|c|L{4cm}|L{8cm}|}
+        \hline
+        \textbf{ID} & \textbf{Requirement} & \textbf{Description} \\ \hline
+
+        FR1 & Document Ingestion &
+        Accept supported document files and identify the appropriate processing method. \\ \hline
+
+        FR2 & Document Conversion &
+        Convert supported documents into a consistent Markdown representation. \\ \hline
+
+        FR3 & Document Classification &
+        Classify documents using categories such as department, document type, date, and subject. \\ \hline
+
+        FR4 & Summarization and Entity Extraction &
+        Generate summaries and extract relevant entities from document content. \\ \hline
+
+        FR5 & Document Indexing &
+        Divide document content into chunks, generate embeddings, and store vector representations. \\ \hline
+
+        FR6 & Document Search &
+        Support semantic similarity and keyword-based retrieval with reranking. \\ \hline
+
+        FR7 & Question Answering &
+        Provide retrieved document content as context for retrieval-augmented generation. \\ \hline
+
+        FR8 & Metadata Management &
+        Maintain document metadata and related records for organization and retrieval. \\ \hline
+
+        FR9 & User Interaction &
+        Provide a web-based interface for document processing and retrieval functions. \\ \hline
+
+        FR10 & Monitoring and Audit &
+        Support authentication and audit logging for relevant activities. \\ \hline
+
+    \end{tabular}
+\end{table}
+
+\FloatBarrier
+
+\subsection*{Non-Functional Requirements}
+
+The non-functional requirements describe the expected quality and operational characteristics of the system.
+
+\begin{itemize}
+    \item \textbf{Modularity:} The system should separate document conversion, classification, summarization, embedding, retrieval, and interface operations into manageable components.
+
+    \item \textbf{Maintainability:} The architecture should allow individual processing modules and services to be updated without requiring a complete redesign of the system.
+
+    \item \textbf{Usability:} The application should provide a clear interface for submitting documents, searching content, and accessing retrieved information.
+
+    \item \textbf{Scalability:} The system design should support the addition of documents and processing capabilities as the document collection grows, subject to available hardware and deployment resources.
+
+    \item \textbf{Privacy and Local Processing:} The system follows a local-first approach, using locally hosted models and services where configured. Actual data-handling behavior depends on the deployment environment and selected components.
+
+    \item \textbf{Reliability:} The processing workflow should handle errors in individual stages and apply suitable validation or fallback behavior where supported.
+\end{itemize}
+
+\FloatBarrier
+
+\begin{table}[H]
+    \centering
+    \caption{Non-Functional Requirements of KMRL Document Intelligence}
+    \label{tab:nonfunctional_requirements}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{|c|L{4cm}|L{8cm}|}
+        \hline
+        \textbf{ID} & \textbf{Requirement} & \textbf{Description} \\ \hline
+
+        NFR1 & Modularity &
+        Separate document conversion, classification, summarization, embedding, retrieval, and interface operations into manageable components. \\ \hline
+
+        NFR2 & Maintainability &
+        Allow individual processing modules and services to be updated without requiring a complete redesign. \\ \hline
+
+        NFR3 & Usability &
+        Provide a clear interface for document submission, searching, and accessing retrieved information. \\ \hline
+
+        NFR4 & Scalability &
+        Support the addition of documents and processing capabilities as the collection grows. \\ \hline
+
+        NFR5 & Privacy and Local Processing &
+        Support locally hosted models and services where configured, depending on the deployment environment. \\ \hline
+
+        NFR6 & Reliability &
+        Handle errors in individual processing stages and apply suitable validation or fallback behavior where supported. \\ \hline
+
+    \end{tabular}
+\end{table}
+
+\FloatBarrier
+
+\section{System Architecture and Design}
+
+KMRL Document Intelligence uses a modular client-server architecture. The frontend is developed using React and provides the user interface. The backend is implemented using FastAPI and coordinates requests, document-processing operations, search, and communication with storage and model services.
+
+The document-processing pipeline consists of modules for conversion, classification, summarization, entity extraction, embedding, ranking, and organization. The conversion stage prepares supported files for analysis. The classification stage assigns document categories, while summarization and entity extraction produce additional information about the document. The embedding stage converts text chunks into vector representations that can be used during semantic search.
+
+The system uses SQLite for document metadata and related records, and ChromaDB for storing vector representations. Local language-model execution is supported through tools such as Ollama or MLX, depending on the deployment configuration. The architecture also includes authentication and audit logging components to support controlled access and activity tracking.
+
+\landfig{Figures/01_system_architecture_diagram.png}{System Architecture of KMRL Document Intelligence}{fig:system_architecture}
+
+The architecture is organized into the following major components:
+
+\begin{itemize}
+    \item \textbf{Frontend:} The React-based frontend provides the user interface for interacting with the system and accessing document-related functions.
+
+    \item \textbf{Backend API:} The FastAPI backend receives requests from the frontend and coordinates the relevant processing, storage, and retrieval operations.
+
+    \item \textbf{Document Processing Pipeline:} This component handles document conversion, classification, summarization, entity extraction, embedding generation, ranking, and organization.
+
+    \item \textbf{Language Model Services:} Locally hosted language models support tasks such as classification and summarization, as configured for the deployment.
+
+    \item \textbf{Metadata Database:} SQLite stores document metadata and related records required for managing and retrieving processed documents.
+
+    \item \textbf{Vector Database:} ChromaDB stores vector representations of document chunks to support semantic similarity search.
+
+    \item \textbf{Retrieval and Response Generation:} The retrieval component combines vector-based and keyword-based search, applies reranking, and provides relevant context to the RAG response-generation process.
+
+    \item \textbf{Authentication and Audit Logging:} These components support access control and the recording of relevant system activities.
+\end{itemize}
+
+\FloatBarrier
+
+\begin{table}[H]
+    \centering
+    \caption{Major Components of the System Architecture}
+    \label{tab:architecture_components}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{|L{4cm}|L{8cm}|}
+        \hline
+        \textbf{Component} & \textbf{Function} \\ \hline
+
+        Frontend &
+        React-based interface for interacting with the document intelligence system. \\ \hline
+
+        Backend API &
+        FastAPI-based service coordinating processing, storage, search, and retrieval operations. \\ \hline
+
+        Document Processing Pipeline &
+        Handles conversion, classification, summarization, entity extraction, embedding, ranking, and organization. \\ \hline
+
+        Language Model Services &
+        Supports language-model-based processing such as classification and summarization. \\ \hline
+
+        Metadata Database &
+        SQLite storage for document metadata and related records. \\ \hline
+
+        Vector Database &
+        ChromaDB storage for vector representations of document chunks. \\ \hline
+
+        Retrieval and Response Generation &
+        Combines vector and keyword search, reranking, and context generation for RAG. \\ \hline
+
+        Authentication and Audit Logging &
+        Supports access control and recording of relevant system activities. \\ \hline
+
+    \end{tabular}
+\end{table}
+
+\FloatBarrier
+
+\subsection{Comparison with Conventional Document Management}
+
+Table~\ref{tab:system_comparison} compares the proposed system with a conventional document-management approach.
+
+
+\begin{table}[!htbp]
+    \centering
+    \small
+    \caption{Comparison of KMRL Document Intelligence with Conventional Document Management}
+    \label{tab:system_comparison}
+    \renewcommand{\arraystretch}{1.1}
+    \begin{tabular}{|L{3.0cm}|L{5.7cm}|L{5.7cm}|}
+        \hline
+        \textbf{Feature} & \textbf{Conventional Document Management} & \textbf{KMRL Document Intelligence} \\ \hline
+
+        Document Processing &
+        Mainly stores and organizes documents with limited automated processing. &
+        Converts, processes, classifies, summarizes, and extracts information from supported documents. \\ \hline
+
+        Classification &
+        Classification generally depends on manually assigned metadata or folders. &
+        Uses automated classification with categories such as department, document type, date, and subject. \\ \hline
+
+        Search &
+        Mainly relies on filenames, metadata, or keyword-based search. &
+        Combines semantic and keyword-based retrieval with reranking. \\ \hline
+
+        Document Understanding &
+        Provides limited automated understanding of document content. &
+        Supports summarization and entity extraction using locally hosted language models. \\ \hline
+
+        Question Answering &
+        Users generally need to locate and read relevant documents manually. &
+        Supports retrieval-augmented generation using retrieved document content as context. \\ \hline
+
+        Storage &
+        Uses conventional document storage and metadata management. &
+        Uses SQLite for metadata and ChromaDB for vector representations of document chunks. \\ \hline
+
+        Processing Approach &
+        Processing may depend on manual operations or external services. &
+        Follows a local-first approach with locally hosted processing and language-model services where configured. \\ \hline
+
+        Audit and Monitoring &
+        Depends on the capabilities of the individual document-management system. &
+        Provides authentication and audit logging for relevant system activities. \\ \hline
+
+    \end{tabular}
+\end{table}
+
+\subsection{Document Processing and Retrieval Workflow}
+
+
+The system processes documents through a sequence of connected stages. The workflow begins when a document is submitted or detected for ingestion. The file is then directed to a suitable conversion method based on its format. The resulting content is prepared for classification and further analysis.
+
+After conversion, the classification module assigns relevant categories and validates the output against the configured taxonomy. The summarization and entity extraction stage generates a concise representation of the document and identifies relevant information. The document content is then divided into chunks and converted into embeddings. These embeddings are stored in ChromaDB, while metadata and related document records are maintained in SQLite.
+
+When a user submits a search query, the retrieval component searches the indexed content using semantic and keyword-based methods. The retrieved candidates are combined and reranked to identify relevant passages. For question-answering requests, the selected passages are supplied as context to the generation component. The response can include references to the source documents, allowing users to trace the information used to produce the answer.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.66\textheight,keepaspectratio]{Figures/02_document_processing_workflow.png}
+    \caption{Document Processing and Retrieval Workflow}
+    \label{fig:document_workflow}
+\end{figure}
+
+The main stages of the workflow are:
+
+\begin{enumerate}
+    \item \textbf{Input:} A supported document is provided to the system for ingestion.
+
+    \item \textbf{Conversion:} The file is processed and converted into a consistent Markdown representation where supported.
+
+    \item \textbf{Classification:} The document is assigned suitable categories using the configured classification process.
+
+    \item \textbf{Summarization and Extraction:} A summary is generated and relevant entities are extracted from the document content.
+
+    \item \textbf{Chunking and Embedding:} The content is divided into chunks and transformed into vector embeddings.
+
+    \item \textbf{Storage:} Document metadata and records are stored in SQLite, while vector representations are stored in ChromaDB.
+
+    \item \textbf{Retrieval:} User queries are processed through hybrid search and reranking to identify relevant content.
+
+    \item \textbf{Response:} Retrieved information is presented to the user or used as context for retrieval-augmented generation.
+\end{enumerate}
+
+The modular workflow allows each stage to perform a specific task while contributing to the complete document intelligence process. It also provides a structured basis for testing and maintaining the individual components.
+
+\par
+
+This chapter described the requirements, architecture, and workflow of KMRL Document Intelligence. The system design combines document-processing modules, storage components, local model services, and retrieval methods to support organized document access. The next chapter explains the implementation of these components.
+
+\FloatBarrier

@@ -1,0 +1,118 @@
+\chapter{Design and Modelling}
+
+This chapter models KMRL Document Intelligence from several complementary viewpoints. Data Flow Diagrams describe how data moves between users, processes, and data stores; the Entity-Relationship diagram describes the persistent data; and the UML Activity, Sequence, Class, Object, Use Case, and State Transition diagrams describe the behaviour and structure of the implemented system. All diagrams are drawn from the implemented code base, so the names of processes, stores, and operations match the actual modules.
+
+\FloatBarrier
+\section{Data Flow Diagrams (DFD)}
+
+\subsection{Context Level 0 DFD}
+
+The Context Level 0 Data Flow Diagram represents the complete system as a single process, labelled 0, and shows its interaction with four external entities. KMRL staff (viewers and officers) supply credentials, documents, queries, label corrections, and organisation requests, and receive ranked results, cited answers, summaries, deadlines, and organised archives. The inbox watch folder supplies new files automatically, the administrator manages user accounts and reads the audit log, and the local language-model runtime (Ollama or MLX) receives classification, summary, and answer prompts and returns labels, summaries, entities, and answer tokens. No data leaves the local deployment.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{Figures/dfd_context_level_0.png}
+    \caption{Context Level 0 Data Flow Diagram}
+    \label{fig:dfd_context}
+\end{figure}
+
+\FloatBarrier
+\subsection{Level 1 DFD}
+
+The Level 1 Data Flow Diagram decomposes the system into seven processes: 1.0 Authenticate and Authorise, 2.0 Ingest and Convert, 3.0 Index and Embed, 4.0 Classify and Enrich, 5.0 Search and Answer, 6.0 Review and Correct Labels, and 7.0 Organize Archive. They operate on five data stores: D1 Document Store (SQLite), D2 Vector Index (ChromaDB), D3 Users and Audit Log, D4 Conversations, and D5 Organized Archive. A document is indexed (3.0) before it is classified (4.0), so it becomes searchable within seconds while the slower language-model work continues in the background. Entities marked with an asterisk are repeated to avoid crossing flows. The diagram is shown in Figure~\ref{fig:dfd_level1}.
+\landfig{Figures/dfd_level_1.png}{Level 1 Data Flow Diagram}{fig:dfd_level1}
+
+
+\FloatBarrier
+\subsection{Level 2 Data Flow Diagrams}
+
+The three processes that carry most of the system's logic are decomposed further. Neighbouring Level 1 processes are shown in grey.
+
+\textbf{Process 2.0 -- Ingest and Convert.} An uploaded or dropped file is validated and staged (2.1), and its content hash is used as the document identifier so that an identical re-upload maps to the existing record (2.2). Engineering drawings in DWG or DXF format are only catalogued (2.3) and are never converted, while other documents are converted to Markdown (2.4), with OCR applied to pages that have no text layer (2.5), as shown in Figure~\ref{fig:dfd_level2_ingest}.
+
+
+\textbf{Process 4.0 -- Classify and Enrich.} A head-and-tail excerpt of the document and the allowed taxonomy are combined into a prompt (4.1) and classified by the local model (4.2). The reply is validated and retried once on error; if it is still invalid, its confidence is set to zero so that it appears in the review queue (4.3). The labels are saved to the document store and copied onto the chunk metadata (4.4), after which a queued phase-2 task produces the summary, key points, reference numbers, and deadlines (4.5), as shown in Figure~\ref{fig:dfd_level2_classify}.
+
+
+\textbf{Process 5.0 -- Search and Answer.} A follow-up question is first condensed into a standalone query using the conversation history (5.1). Vector search (5.2) and BM25 lexical search (5.3) run over the index, and their candidates are blended and reranked with a cross-encoder (5.4). The top passages are numbered and combined with document metadata into a grounded prompt (5.5), and the answer is streamed back with its sources and saved to the conversation (5.6), as shown in Figure~\ref{fig:dfd_level2_answer}.
+
+\landfig{Figures/dfd_level_2_ingest.png}{Level 2 DFD -- Process 2.0 Ingest and Convert}{fig:dfd_level2_ingest}
+\landfig{Figures/dfd_level_2_classify.png}{Level 2 DFD -- Process 4.0 Classify and Enrich}{fig:dfd_level2_classify}
+\landfig{Figures/dfd_level_2_answer.png}{Level 2 DFD -- Process 5.0 Search and Answer}{fig:dfd_level2_answer}
+
+
+
+\FloatBarrier
+\section{Entity-Relationship (ER) Diagram}
+
+The Entity-Relationship diagram, drawn in Chen notation, shows the persistent data of the system. A USER owns conversations and performs audited actions; a CONVERSATION contains messages, and an assistant MESSAGE cites the documents used to answer it. A DOCUMENT is split into CHUNKs, which form a weak entity identified by the document and the chunk position, and pairs of documents are compared in a DUPLICATE\_REVIEW when they are near-duplicates. Key attributes are underlined (Figure~\ref{fig:er_diagram}).
+\landfig{Figures/er_diagram.png}{Entity-Relationship Diagram}{fig:er_diagram}
+
+
+\clearpage
+\section{Activity Diagram}
+
+The Activity Diagram traces one document from upload to review across three swimlanes: the officer, the FastAPI backend, and the language-model worker. After login and upload, the backend validates the file type, rejects unsupported files, and reuses the stored record for content it has already processed. New files are saved as pending, and a fork lets the officer watch progress while processing continues. CAD drawings are catalogued without the language model; other files are converted, chunked, and embedded, then classified, checked against the 0.70 confidence threshold, and summarised before the document is marked ready.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[height=0.78\textheight,keepaspectratio]{Figures/activity_diagram.png}
+    \caption{Activity Diagram for Document Upload and Processing}
+    \label{fig:activity_diagram}
+\end{figure}
+
+\FloatBarrier
+\section{Sequence Diagram}
+
+Two sequence diagrams describe the main interactions. The first shows document upload: the upload service replies with a processing status immediately, a background task converts and indexes the file, and the language-model worker then classifies and summarises it while the user interface polls for progress. The second shows a question in the Ask screen: the follow-up is condensed, hybrid retrieval and reranking select the passages, and the answer is streamed to the browser as server-sent events before the conversation turn is saved.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\textwidth,height=0.8\textheight,keepaspectratio]{Figures/sequence_upload.png}
+    \caption{Sequence Diagram -- Document Upload and Ingestion}
+    \label{fig:sequence_upload}
+\end{figure}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\textwidth,height=0.8\textheight,keepaspectratio]{Figures/sequence_ask.png}
+    \caption{Sequence Diagram -- Ask the Archive (Retrieval-Augmented Question Answering)}
+    \label{fig:sequence_ask}
+\end{figure}
+
+\FloatBarrier
+\section{Class Diagram}
+
+The Class Diagram presents the main classes of the system. The domain classes (User, AuditEntry, Conversation, Message, Document, CadAsset, Chunk, and DuplicateReview) hold the persistent data. The DocumentProcessor coordinates the Converter, Classifier, Summarizer, and Embedder, the Retriever performs hybrid search and reranking, and the Classifier and Summarizer use the LLMClient, which abstracts the Ollama and MLX back ends (Figure~\ref{fig:class_diagram}).
+\landfig{Figures/class_diagram.png}{Class Diagram}{fig:class_diagram}
+
+
+
+\FloatBarrier
+\section{Object Diagram}
+
+The Object Diagram shows a snapshot of the system after an officer uploads a safety circular on platform screen doors and a viewer asks a question about it. The circular is stored as a Document with its labels and is split into a Chunk, the upload is recorded as an AuditEntry, and the viewer's Conversation contains the question and an assistant Message that cites the circular. A CAD drawing of the platform layout is shown as a second Document that is catalogued rather than converted (Figure~\ref{fig:object_diagram}).
+\landfig{Figures/object_diagram.png}{Object Diagram}{fig:object_diagram}
+
+
+
+\FloatBarrier
+\section{Use Case Diagram}
+
+The Use Case Diagram shows the actors and the functions available to them. Viewers can log in, search the archive, ask questions, and browse documents and insights. Officers inherit these functions and can also upload documents, organise the archive, review low-confidence documents, and draft RTI responses. Administrators additionally manage users and view the audit log. The local language-model runtime participates in classification, summarisation, and answer generation (Figure~\ref{fig:usecase_diagram}).
+\landfig{Figures/use_case_diagram.png}{Use Case Diagram}{fig:usecase_diagram}
+
+
+
+\FloatBarrier
+\section{State Transition Diagram}
+
+The State Transition Diagram shows the lifecycle of a document. A new document is queued and then passes through converting, indexing, classifying, and summarising before it reaches the composite Ready state; CAD drawings move from cataloguing straight to Ready. Within Ready, a document is either auto-labelled or flagged for review when its confidence is below 0.70, and both become verified when an officer edits or corrects the labels. A failure during processing moves the document to Error, from which it can be uploaded again, and a near-duplicate can be hidden and later reopened (Figure~\ref{fig:state_diagram}).
+\landfig{Figures/state_transition_diagram.png}{State Transition Diagram of a Document}{fig:state_diagram}
+
+
+
+\FloatBarrier
+\section{Chapter Summary}
+
+This chapter presented the design and modelling of KMRL Document Intelligence using Data Flow Diagrams at three levels, an Entity-Relationship Diagram, and UML Activity, Sequence, Class, Object, Use Case, and State Transition Diagrams. Together these models describe the system's data flow, persistent data, structure, interactions, and the lifecycle of a document, and they provide the basis for the implementation described in the next chapter.

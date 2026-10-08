@@ -1,0 +1,259 @@
+\chapter{Literature Survey}
+
+\section{Overview of the Literature}
+
+Recent research in document intelligence and Retrieval-Augmented Generation (RAG) has focused on improving document retrieval, document understanding, grounding, and the reliability of generated answers. Since the proposed KMRL Document Intelligence system is designed to process heterogeneous organizational documents and provide semantic search and source-grounded question answering, recent literature from 2024 onwards was reviewed.
+
+The literature survey focuses on corrective retrieval, multilingual and multi-functionality embeddings, adaptive retrieval, document understanding, hallucination detection, visual document retrieval, enterprise RAG, and RAG evaluation. The papers are presented chronologically according to their publication year.
+
+\section{Corrective Retrieval Augmented Generation}
+
+\textbf{Author(s):} Shi-Qi Yan, Jia-Chen Gu, Yun Zhu and Zhen-Hua Ling
+
+\textbf{Paper:} ``Corrective Retrieval Augmented Generation''~\cite{yan2024crag}
+
+\textbf{Publication:} arXiv
+
+\textbf{Year:} 2024
+
+\textbf{Problem addressed:} Conventional Retrieval-Augmented Generation systems depend strongly on the quality of retrieved documents. Incorrect or irrelevant retrieval results can cause the language model to generate unreliable answers.
+
+\textbf{Methodology:} The authors proposed Corrective Retrieval Augmented Generation (CRAG), which introduces a retrieval evaluator to assess the quality of retrieved documents. Depending on the retrieval quality, the system can refine the retrieved information and use additional knowledge sources when necessary.
+
+\textbf{Results:} The approach improves the robustness of RAG systems when the initial retrieval results are incomplete, incorrect, or irrelevant.
+
+\textbf{Relevance to KMRL Document Intelligence:} KMRL Document Intelligence uses retrieval and reranking before generating answers. The ideas from CRAG are relevant for handling cases where the retrieved organizational documents do not provide sufficiently reliable context.
+
+\section{BGE-M3: Multi-Functional Text Embeddings}
+
+\textbf{Author(s):} Jianlv Chen, Shitao Xiao, Peitian Zhang, Kun Luo, Defu Lian and Zheng Liu
+
+\textbf{Paper:} ``BGE M3-Embedding: Multi-Lingual, Multi-Functionality, Multi-Granularity Text Embeddings Through Self-Knowledge Distillation''~\cite{chen2024bgem3}
+
+\textbf{Publication:} Proceedings of the 2024 Conference of the European Chapter of the Association for Computational Linguistics
+
+\textbf{Year:} 2024
+
+\textbf{Problem addressed:} Effective document retrieval requires embeddings that can represent documents and queries across different languages, granularities and retrieval requirements.
+
+\textbf{Methodology:} BGE-M3 provides a unified embedding model supporting dense retrieval, sparse retrieval and multi-vector retrieval. It is designed for multilingual and long-document retrieval scenarios.
+
+\textbf{Results:} The model provides strong retrieval performance while supporting multiple retrieval mechanisms within a single embedding framework.
+
+\textbf{Relevance to KMRL Document Intelligence:} The KMRL system uses embeddings for semantic document search. The study supports the use of advanced embedding models for retrieving relevant sections from a large organizational document collection.
+
+\section{Self-RAG: Learning to Retrieve, Generate, and Critique}
+
+\textbf{Author(s):} Akari Asai, Zeqiu Wu, Yizhong Wang, Avirup Sil and Hannaneh Hajishirzi
+
+\textbf{Paper:} ``Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection''~\cite{asai2024selfrag}
+
+\textbf{Publication:} International Conference on Learning Representations (ICLR)
+
+\textbf{Year:} 2024
+
+\textbf{Problem addressed:} Conventional RAG systems may retrieve unnecessary information or generate answers without sufficiently checking whether the retrieved evidence supports the answer.
+
+\textbf{Methodology:} Self-RAG introduces a framework in which the model learns when retrieval is required and uses self-reflection mechanisms to critique retrieved evidence and generated responses.
+
+\textbf{Results:} The approach improves factuality, retrieval quality and the reliability of generated responses across knowledge-intensive tasks.
+
+\textbf{Relevance to KMRL Document Intelligence:} The proposed KMRL system generates answers from retrieved organizational documents. Self-reflection and evidence checking are relevant to improving the reliability of document-based question answering.
+
+\section{DocLLM: Layout-Aware Document Understanding}
+
+\textbf{Author(s):} Dongsheng Wang et al.
+
+\textbf{Paper:} ``DocLLM: A Layout-Aware Generative Language Model for Multimodal Document Understanding''~\cite{wang2024docllm}
+
+\textbf{Publication:} Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics
+
+\textbf{Year:} 2024
+
+\textbf{Problem addressed:} Enterprise documents contain important information not only in text but also in their spatial layout, tables and document structures. Conventional language models may lose this information when documents are represented only as plain text.
+
+\textbf{Methodology:} DocLLM incorporates textual information together with spatial layout information to improve document understanding without relying exclusively on visual features.
+
+\textbf{Results:} The model demonstrates improved performance on document understanding tasks involving structured and visually organized documents.
+
+\textbf{Relevance to KMRL Document Intelligence:} KMRL documents may contain reports, forms, tables and structured information. Layout-aware document understanding can improve the preservation and interpretation of such information during document processing.
+
+\section{RAGTruth: A Hallucination Corpus for RAG}
+
+\textbf{Author(s):} Cheng Niu et al.
+
+\textbf{Paper:} ``RAGTruth: A Hallucination Corpus for Developing Trustworthy Retrieval-Augmented Language Models''~\cite{niu2024ragtruth}
+
+\textbf{Publication:} Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics
+
+\textbf{Year:} 2024
+
+\textbf{Problem addressed:} RAG systems can produce hallucinated statements even when external documents are provided as context. Reliable evaluation of such hallucinations is therefore necessary.
+
+\textbf{Methodology:} RAGTruth provides a corpus containing RAG responses with annotations for hallucinated and unsupported content. It is intended to support research into detecting and reducing hallucinations.
+
+\textbf{Results:} The dataset provides a basis for evaluating the groundedness and reliability of RAG-generated responses.
+
+\textbf{Relevance to KMRL Document Intelligence:} Since the KMRL system provides answers based on organizational documents, preventing unsupported statements is important. Hallucination and groundedness evaluation can help improve the reliability of the system.
+
+\section{ColPali: Efficient Document Retrieval with Vision Language Models}
+
+\textbf{Author(s):} Manuel Faysse et al.
+
+\textbf{Paper:} ``ColPali: Efficient Document Retrieval with Vision Language Models''~\cite{faysse2024colpali}
+
+\textbf{Publication:} arXiv
+
+\textbf{Year:} 2024
+
+\textbf{Problem addressed:} Traditional document retrieval pipelines often require converting documents into text before retrieval, which can lose information contained in tables, images and page layouts.
+
+\textbf{Methodology:} ColPali performs document retrieval using visual representations of document pages and vision-language models, allowing the visual structure of documents to contribute directly to retrieval.
+
+\textbf{Results:} The approach demonstrates strong performance for retrieval from visually rich documents and establishes the importance of preserving visual information.
+
+\textbf{Relevance to KMRL Document Intelligence:} KMRL archives contain heterogeneous documents in which visual and structural information may be important. Visual document retrieval provides a possible direction for future enhancement of the system.
+
+\section{Optimizing and Evaluating Enterprise RAG}
+
+\textbf{Author(s):} Sarah Packowski, Inge Halilovic, Jenifer Schlotfeldt and Trish Smith
+
+\textbf{Paper:} ``Optimizing and Evaluating Enterprise Retrieval-Augmented Generation (RAG): A Content Design Perspective''~\cite{packowski2024enterprise}
+
+\textbf{Publication:} 2024
+
+\textbf{Year:} 2024
+
+\textbf{Problem addressed:} Enterprise RAG systems face challenges related to knowledge-base quality, content organization, retrieval accuracy and evaluation.
+
+\textbf{Methodology:} The study examines practical enterprise RAG implementation and emphasizes the importance of designing and maintaining organizational knowledge content so that retrieval systems can use it effectively.
+
+\textbf{Results:} The work highlights that enterprise RAG performance depends not only on the language model but also on document preparation, content quality and evaluation.
+
+\textbf{Relevance to KMRL Document Intelligence:} The KMRL project is specifically designed for organizational archives. The study supports the project's focus on document normalization, classification, metadata, retrieval and evaluation.
+
+\section{RAGChecker: A Fine-Grained Framework for Diagnosing RAG}
+
+\textbf{Author(s):} Dongyu Ru et al.
+
+\textbf{Paper:} ``RAGChecker: A Fine-grained Framework for Diagnosing Retrieval-Augmented Generation''~\cite{ru2024ragchecker}
+
+\textbf{Publication:} Advances in Neural Information Processing Systems (NeurIPS)
+
+\textbf{Year:} 2024
+
+\textbf{Problem addressed:} Overall answer accuracy alone does not clearly identify whether errors originate from document retrieval or from answer generation.
+
+\textbf{Methodology:} RAGChecker introduces fine-grained evaluation metrics for separately analyzing retrieval quality and generation quality in RAG systems.
+
+\textbf{Results:} The framework provides more detailed diagnosis of RAG system weaknesses and helps identify the source of errors.
+
+\textbf{Relevance to KMRL Document Intelligence:} The KMRL project evaluates document retrieval and question answering. Fine-grained evaluation can help identify whether an incorrect answer results from poor retrieval, reranking or generation.
+
+\section{Retrieval Augmented Generation Evaluation}
+
+\textbf{Author(s):} Aoran Gan et al.
+
+\textbf{Paper:} ``Retrieval Augmented Generation Evaluation in the Era of Large Language Models: A Comprehensive Survey''~\cite{gan2025ragevaluation}
+
+\textbf{Publication:} 2025
+
+\textbf{Year:} 2025
+
+\textbf{Problem addressed:} RAG systems contain multiple stages, including retrieval, context selection and answer generation. Evaluating only the final answer does not fully measure system performance.
+
+\textbf{Methodology:} The survey reviews existing approaches for evaluating different components of RAG systems, including retrieval quality, generation quality, factuality and overall system effectiveness.
+
+\textbf{Results:} The work provides a comprehensive view of evaluation requirements for modern RAG systems and highlights the need for component-level evaluation.
+
+\textbf{Relevance to KMRL Document Intelligence:} The KMRL project includes retrieval and RAG evaluation. The survey provides a foundation for selecting appropriate metrics and evaluating the complete document intelligence pipeline.
+
+\section{VDocRAG: Retrieval-Augmented Generation over Visually-Rich Documents}
+
+\textbf{Author(s):} Ryota Tanaka et al.
+
+\textbf{Paper:} ``VDocRAG: Retrieval-Augmented Generation over Visually-Rich Documents''~\cite{tanaka2025vdocrag}
+
+\textbf{Publication:} Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)
+
+\textbf{Year:} 2025
+
+\textbf{Problem addressed:} Standard RAG pipelines may not adequately handle documents containing complex visual structures such as tables, figures and page layouts.
+
+\textbf{Methodology:} VDocRAG combines visual document processing with retrieval and generation to answer questions over visually rich documents.
+
+\textbf{Results:} The approach demonstrates the importance of visual document information for improving retrieval-augmented question answering over complex documents.
+
+\textbf{Relevance to KMRL Document Intelligence:} The work is relevant to future versions of KMRL Document Intelligence where visually rich reports, tables and scanned documents can be incorporated more deeply into retrieval and RAG.
+
+\section{Summary and Gaps Identified}
+
+The reviewed literature shows that recent document intelligence research has progressed from conventional retrieval towards systems that combine semantic retrieval, lexical retrieval, document structure, visual information, adaptive retrieval and grounded generation. Recent studies also emphasize the importance of evaluating retrieval and generation separately.
+
+However, several gaps remain when these research directions are considered in the context of an organizational document archive such as KMRL. First, many research systems focus on a specific retrieval or generation problem rather than providing an end-to-end workflow for heterogeneous organizational documents. Second, different document formats require normalization before indexing, while important layout and visual information may be lost during conversion. Third, retrieval failures can propagate directly into generated answers, making reranking, source verification and grounded generation important. Finally, enterprise deployments require privacy, local processing, auditability and practical evaluation in addition to retrieval accuracy.
+
+The KMRL Document Intelligence project addresses these requirements through a local-first architecture that combines document normalization, classification, metadata extraction, summarization, embeddings, vector search, lexical search, reranking and retrieval-augmented generation with source citations. The literature therefore provides the theoretical and technical foundation for the architecture while also identifying opportunities for future improvements in visual retrieval, adaptive retrieval, hallucination detection and comprehensive evaluation.
+
+\begin{table}[H]
+\centering
+\caption{Summary of Literature Survey}
+\label{tab:literature_summary}
+\small
+\begin{tabular}{|c|L{3.0cm}|c|L{3.5cm}|L{3.2cm}|}
+\hline
+\textbf{Sl. No.} & \textbf{Paper} & \textbf{Year} & \textbf{Method / Approach} & \textbf{Main Contribution} \\
+\hline
+1 & Corrective Retrieval Augmented Generation & 2024 & Corrective retrieval & Improves robustness to poor retrieval \\
+\hline
+2 & BGE-M3 & 2024 & Multi-function embeddings & Dense, sparse and multilingual retrieval \\
+\hline
+3 & Self-RAG & 2024 & Adaptive retrieval and self-reflection & Improves grounded generation \\
+\hline
+4 & DocLLM & 2024 & Layout-aware document understanding & Uses text and spatial information \\
+\hline
+5 & RAGTruth & 2024 & Hallucination evaluation & Supports groundedness analysis \\
+\hline
+6 & ColPali & 2024 & Vision-language retrieval & Retrieves visually rich documents \\
+\hline
+7 & Enterprise RAG & 2024 & Enterprise RAG evaluation & Emphasizes knowledge-base quality \\
+\hline
+8 & RAGChecker & 2024 & Fine-grained RAG evaluation & Diagnoses retrieval and generation errors \\
+\hline
+9 & RAG Evaluation Survey & 2025 & RAG evaluation survey & Reviews comprehensive evaluation methods \\
+\hline
+10 & VDocRAG & 2025 & Visual document RAG & Handles visually rich documents \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Relation of Literature to KMRL Document Intelligence}
+\label{tab:literature_relation}
+\small
+\begin{tabular}{|L{3.2cm}|L{3.2cm}|L{5.0cm}|}
+\hline
+\textbf{Paper} & \textbf{KMRL Component} & \textbf{Relation} \\
+\hline
+CRAG & Retrieval and Reranking & Supports handling unreliable retrieval results. \\
+\hline
+BGE-M3 & Embedding and Search & Supports semantic and multilingual retrieval. \\
+\hline
+Self-RAG & RAG & Supports adaptive retrieval and grounded responses. \\
+\hline
+DocLLM & Document Processing & Supports layout-aware document understanding. \\
+\hline
+RAGTruth & RAG Evaluation & Supports hallucination and groundedness evaluation. \\
+\hline
+ColPali & Future Visual Retrieval & Supports retrieval from visually rich documents. \\
+\hline
+Enterprise RAG & Knowledge Management & Supports enterprise-oriented document organization. \\
+\hline
+RAGChecker & System Evaluation & Supports separate retrieval and generation evaluation. \\
+\hline
+RAG Evaluation Survey & Evaluation & Provides guidance for comprehensive RAG evaluation. \\
+\hline
+VDocRAG & Future RAG Enhancement & Supports visual document question answering. \\
+\hline
+\end{tabular}
+\end{table}

@@ -1,0 +1,105 @@
+\chapter{Implementation}
+
+This chapter describes the implementation of KMRL Document Intelligence and explains how the individual components are integrated to form a complete document processing and retrieval system. The system follows a modular architecture in which the frontend, backend, document processing pipeline, storage components, and language model services perform separate but connected functions.
+
+The frontend is developed using React, while the backend is implemented using FastAPI. The backend coordinates document ingestion, conversion, classification, summarization, entity extraction, embedding generation, and information retrieval. SQLite is used for document metadata and related records, while ChromaDB is used for storing vector representations of document chunks. The system also supports local language model execution through configured model services.
+
+\FloatBarrier
+\section{Frontend and Backend Implementation}
+
+The system uses a client-server architecture to provide an interface for document management and intelligent retrieval. The frontend is developed using React and communicates with the backend through HTTP requests. The backend is developed using FastAPI and provides API endpoints for document upload, search, question answering, document management, authentication, and other system operations.
+
+The React frontend provides the interface through which users interact with the system. It includes screens for functions such as document upload, search, document viewing, organization, insights, and system information. The frontend communicates with the backend through a client-side API module, which manages requests and includes authentication information when required.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{Figures/03_application_dashboard.png}
+    \caption{Insights Dashboard of KMRL Document Intelligence}
+    \label{fig:system_dashboard}
+\end{figure}
+
+The FastAPI backend receives requests from the frontend and directs them to the appropriate route handlers. The route handlers validate inputs, apply access requirements, and call the relevant pipeline or storage functions. The main application initializes the backend services and manages startup operations, including model warm-up and the optional document inbox watcher.
+
+Authentication is implemented to support user access and role-based permissions. The system uses password hashing and signed authentication tokens. Backend route dependencies enforce the required access roles for protected operations. Audit logging records relevant system activities to support monitoring and review.
+
+The backend is organized into route modules and pipeline modules. Route modules handle HTTP requests, while pipeline modules perform the actual document-processing and retrieval operations. This separation allows the system to organize its implementation into distinct components and simplifies maintenance and testing.
+
+\FloatBarrier
+\section{Document Processing and Retrieval Implementation}
+
+The document processing pipeline is responsible for converting raw files into structured information that can be classified, summarized, indexed, and retrieved. The processing workflow is coordinated by the pipeline orchestrator, which invokes the required modules for each document.
+
+The conversion module supports multiple document-processing methods. Depending on the file type and available content, the system uses tools such as Docling, MarkItDown, PyMuPDF, and Tesseract OCR to extract document content and prepare it in Markdown format. This common representation provides a consistent input for subsequent processing stages.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{Figures/04a_document_upload_interface.png}
+    \caption{Document Upload Interface}
+    \label{fig:upload_interface}
+\end{figure}
+
+CAD files are handled separately from ordinary text documents. The system can catalogue supported CAD assets, while supported DXF files can be inspected for text and layer information. These assets are not treated as ordinary documents for full Markdown conversion.
+
+After conversion, the classification module identifies document attributes such as department, document type, date, and subject. Classification uses a configured taxonomy and includes validation and retry or fallback behavior for handling unsuitable or incomplete model output. The classification process is supported by language model services and can use the project's fine-tuned model configuration.
+
+The summarization and entity extraction modules analyze the converted document content. The summarization process generates a concise description and key points, while entity extraction identifies relevant information such as reference numbers, deadlines, and amounts where present. For longer documents, the system can use a map-reduce approach to process content in sections before producing an overall result.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{Figures/03b_documents_register.png}
+    \caption{Documents Interface Showing Processed Records}
+    \label{fig:documents_interface}
+\end{figure}
+
+The language model integration is handled through a common module that provides a consistent interface for configured model backends. Depending on the system configuration, supported backends include Ollama, MLX, and OpenAI-compatible services. This allows model access to be managed separately from the individual processing modules.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{Figures/06_document_summary_entities_full.png}
+    \caption{Document Details and Extracted Information}
+    \label{fig:document_details}
+\end{figure}
+
+\FloatBarrier
+\subsection{Embedding, Storage, and Intelligent Retrieval}
+
+After document conversion and analysis, the system prepares the content for retrieval. The embedding module divides document content into smaller chunks and generates vector embeddings using the configured embedding model. The documented configuration uses the BAAI/bge-small-en-v1.5 embedding model through Sentence Transformers. The generated vectors are stored in ChromaDB, which is used as the system's persistent vector database.
+
+Each vector record represents a chunk of a document and is associated with metadata such as the document identifier, filename, department, document type, and subject. SQLite is used separately to store document metadata and full document records. The document identifier connects the records maintained by the application with the corresponding vector entries.
+
+The retrieval module implements hybrid search by combining vector-based retrieval with BM25 keyword retrieval. Vector search helps identify content that is semantically related to a query, while BM25 supports matching based on terms appearing in the source content. The candidate results are combined and reranked using a cross-encoder where configured, helping prioritize passages relevant to the user's query.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Figures/07_search_results.png}
+    \caption{Search Interface Showing Retrieved Documents}
+    \label{fig:search_interface}
+\end{figure}
+
+
+
+The question-answering component uses retrieval-augmented generation. When a user submits a question, the system retrieves relevant document chunks and provides them as context to the configured language model. The generated response can include citations or references to the source documents, allowing users to trace the information used in the answer.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{Figures/08_rag_question_answer.png}
+    \caption{Question Answering Interface with Source References}
+    \label{fig:ask_interface}
+\end{figure}
+
+The system also includes document organization functions. Based on the classification information, the organization module can prepare suggested filenames and folder structures. The system provides planning and application operations for organizing documents, with the documented implementation copying files rather than moving the originals.
+
+An inbox watcher can monitor the configured input directory and initiate ingestion when new files are detected. This provides an additional way to submit documents to the processing pipeline besides using the upload interface. Processing errors are handled through the backend workflow, and document status information can be used to identify successful or unsuccessful processing.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{Figures/13_system_statistics.png}
+    \caption{System Interface Showing Model and Index Status}
+    \label{fig:insights_interface}
+\end{figure}
+
+The integration of these components enables the system to process documents from ingestion through retrieval within a unified application. The modular implementation allows conversion, classification, summarization, embedding, storage, and retrieval operations to be managed as separate stages while sharing document identifiers and metadata.
+
+\par
+This chapter described the implementation of the frontend, backend, document processing pipeline, language model integration, databases, and intelligent retrieval components of KMRL Document Intelligence. The following chapter presents the results and discussion of the implemented system, including available testing evidence, observed behavior, and limitations.
+\FloatBarrier
