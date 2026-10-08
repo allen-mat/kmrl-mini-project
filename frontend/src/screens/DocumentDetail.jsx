@@ -96,16 +96,27 @@ export default function DocumentDetail({ doc: initialDoc, onBack, canEdit = true
     const before = doc.processed_at;
     try {
       await api.reprocessDocument(doc.doc_id);
+      let labelled = null; // polls since the new labels arrived
       for (let k = 0; k < 600; k++) {
         await new Promise((r) => setTimeout(r, 2000));
         const fresh = await api.document(doc.doc_id);
+        if (fresh.status === "error") throw new Error(fresh.error || "re-read failed");
         // wait for the NEW record (the old one stays readable meanwhile)
-        if (fresh.processed_at !== before && fresh.status === "ready" && fresh.summary && fresh.department) {
+        if (fresh.processed_at === before || fresh.status !== "ready" || !fresh.department) continue;
+        if (fresh.summary) {
           setDoc(fresh);
           setReread("Re-read finished: text, labels and summary are up to date.");
           return;
         }
-        if (fresh.status === "error") throw new Error(fresh.error || "re-read failed");
+        // a summary that fails leaves the record without one (and a busy
+        // queue delays it): after two minutes show what is there instead
+        // of spinning for twenty
+        labelled = (labelled ?? -1) + 1;
+        if (labelled >= 60) {
+          setDoc(fresh);
+          setReread("Re-read finished: text and labels are up to date. The summary is not ready yet; the Activity screen shows whether it is queued or failed.");
+          return;
+        }
       }
       setReread("Still working in the background; check back shortly.");
     } catch (e) {

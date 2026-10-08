@@ -13,11 +13,24 @@ export function ActivityProvider({ enabled, children }) {
 
   useEffect(() => {
     if (!enabled) return undefined;
-    const ctrl = new AbortController();
+    let ctrl = new AbortController();
     let lastId = 0;
     let retry = 1000;
 
-    async function connect() {
+    // Leaving the page for another site keeps it in Chrome's back/forward
+    // cache with this stream still open. Six such pages fill the browser's
+    // six connections to the API and the next visit hangs on a blank
+    // screen, so the stream closes on pagehide and reopens on return.
+    const onHide = () => ctrl.abort();
+    const onShow = (e) => {
+      if (!e.persisted) return;
+      ctrl = new AbortController();
+      connect(ctrl);
+    };
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", onShow);
+
+    async function connect(ctrl) {
       while (!ctrl.signal.aborted) {
         try {
           await readEventStream(`/activity/stream?after=${lastId}`, {
@@ -55,8 +68,12 @@ export function ActivityProvider({ enabled, children }) {
         retry = Math.min(retry * 2, 10000);
       }
     }
-    connect();
-    return () => ctrl.abort();
+    connect(ctrl);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
+      ctrl.abort();
+    };
   }, [enabled]);
 
   return (

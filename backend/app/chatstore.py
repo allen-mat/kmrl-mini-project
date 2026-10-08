@@ -91,5 +91,7 @@ def delete_conversation(conv_id: str, username: str) -> bool:
     with _conn() as c:
         cur = c.execute("DELETE FROM conversations WHERE id = ? "
                         "AND username = ?", (conv_id, username))
+        if cur.rowcount == 0:       # not this user's: leave its messages be
+            return False
         c.execute("DELETE FROM messages WHERE conv_id = ?", (conv_id,))
-    return cur.rowcount > 0
+    return True

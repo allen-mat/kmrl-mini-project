@@ -49,6 +49,10 @@ function Sources({ sources }) {
   );
 }
 
+// Same limit as the server (AskRequest.question). Spoken questions can run
+// long — two minutes of speech is well over 1,000 characters.
+const MAX_QUESTION = 2000;
+
 const EXAMPLES = [
   "What safety issues were reported around platform doors?",
   "Are there any invoices due, and when?",
@@ -118,7 +122,16 @@ export default function AskScreen({ user }) {
   async function send(value) {
     const q = (value ?? question).trim();
     if (!q || streaming) return;
+    if (q.length < 3 || q.length > MAX_QUESTION) {
+      setError(
+        q.length < 3
+          ? "Type a question of at least 3 characters."
+          : `Questions can be up to ${MAX_QUESTION} characters; this one is ${q.length}.`,
+      );
+      return;
+    }
     let failed = false;
+    let streamError = null;
     setQuestion("");
     setError(null);
     setStreaming(true);
@@ -148,7 +161,10 @@ export default function AskScreen({ user }) {
           },
           onToken: (text) =>
             patchLast((last) => ({ ...last, content: last.content + text })),
-          onError: (e) => setError(e.message),
+          onError: (e) => {
+            streamError = e;
+            setError(e.message);
+          },
         },
       );
     } catch (e) {
@@ -170,6 +186,12 @@ export default function AskScreen({ user }) {
       abortRef.current = null;
       if (!failed) {
         patchLast((last) => ({ ...last, pending: false }));
+        // the server reported an error before writing anything: don't
+        // leave a bubble that says "Reading the relevant records…" forever
+        if (streamError)
+          setMessages((m) =>
+            m[m.length - 1]?.content ? m : m.slice(0, -1),
+          );
       }
       setStreaming(false);
       refreshConvs();
@@ -314,6 +336,7 @@ export default function AskScreen({ user }) {
                 }
               }}
               rows={2}
+              maxLength={MAX_QUESTION}
               aria-label="Question"
               placeholder={
                 messages.length

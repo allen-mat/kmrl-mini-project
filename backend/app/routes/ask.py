@@ -69,7 +69,9 @@ _ANAPHORA = re.compile(r"\b(it|its|that|this|these|those|they|them|their|"
 
 
 class AskRequest(BaseModel):
-    question: str = Field(..., min_length=3, max_length=500)
+    # 2,000: a spoken question (up to whisper_max_seconds) runs well past
+    # the 500 this used to allow, and was refused after it was transcribed.
+    question: str = Field(..., min_length=3, max_length=2000)
     conversation_id: str | None = None
     department: str | None = None
     doc_type: str | None = None

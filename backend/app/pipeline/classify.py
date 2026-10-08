@@ -123,6 +123,9 @@ def date_in_text(iso: str, text: str) -> bool:
         forms += [f"{dd} {full} {y}", f"{dd} {short} {y}",
                   f"{full} {dd} {y}", f"{short} {dd} {y}",
                   f"{dd} {short}. {y}"]
+        # "15-Oct-2026", "15/Oct/2026", "15.Oct.2026" — common on invoices
+        for sep in "-/.":
+            forms += [f"{dd}{sep}{short}{sep}{y}", f"{dd}{sep}{full}{sep}{y}"]
         if str(y) in t:     # "from 14 October to 16 October 2026"
             forms += [f"{dd} {full}", f"{full} {dd}"]
     if any(re.search(r"(?<!\d)" + re.escape(f) + r"(?!\d)", t)

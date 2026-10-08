@@ -235,7 +235,8 @@ def weekly_digest(days: int = Query(7, ge=1, le=90)):
     upcoming = []
     with store._conn() as c:
         for r in c.execute("SELECT filename, entities FROM documents "
-                           "WHERE entities IS NOT NULL").fetchall():
+                           "WHERE entities IS NOT NULL AND "
+                           f"{store._VISIBLE_CLAUSE}").fetchall():
             for dl in _json.loads(r["entities"] or "{}").get("deadlines", []):
                 if dl.get("date") and dl["date"] >= today:
                     upcoming.append((dl["date"], dl["what"], r["filename"]))
@@ -408,12 +409,19 @@ def download_markdown(doc_id: str):
     if doc.get("kind") == "cad" or not doc.get("markdown"):
         raise HTTPException(status_code=400,
                             detail="CAD files are catalogued, not converted")
+    from urllib.parse import quote
+
     stem = (doc.get("filename") or doc_id).rsplit(".", 1)[0]
+    # Headers are Latin-1: a name with an en dash or Malayalam crashed this
+    # route (500). ASCII fallback plus the RFC 5987 UTF-8 form.
+    ascii_stem = (stem.encode("ascii", "replace").decode()
+                  .replace("?", "_").replace('"', "_")) or doc_id
     return Response(
         content=doc["markdown"],
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition":
-                 f'attachment; filename="{stem}.md"'},
+                 f'attachment; filename="{ascii_stem}.md"; '
+                 f"filename*=UTF-8''{quote(stem + '.md')}"},
     )
 
 

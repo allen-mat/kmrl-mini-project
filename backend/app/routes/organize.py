@@ -91,6 +91,7 @@ def _plan_folder(folder: Path, apply: bool) -> dict:
              and not any(part.startswith(".")
                          for part in p.relative_to(folder).parts)]
 
+    taken: set[Path] = set()           # destinations used in this run
     mode = "apply" if apply else "dry run"
     log.info("Organize (%s): %d file(s) in %s", mode, len(files), folder)
     for i, path in enumerate(files, 1):
@@ -116,7 +117,8 @@ def _plan_folder(folder: Path, apply: bool) -> dict:
             continue
 
         cls = record["classification"]
-        dest = organize.plan_destination(cls, path)
+        dest = organize.unique_destination(
+            organize.plan_destination(cls, path), path, taken)
         entry = {
             "file": path.name, "kind": "document",
             "department": cls["department"], "doc_type": cls["doc_type"],

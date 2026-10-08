@@ -80,8 +80,11 @@ def tidy_deadlines(deadlines: list[dict]) -> list[dict]:
         what = str(d.get("what", ""))
         if _NOT_A_DEADLINE.search(what):
             continue
-        if any(o.get("date") == d.get("date")
-               and _words(o["what"]) & _words(what) for o in out):
+        # undated ones are never "the same day": "report faults within 24
+        # hours" and "submit the quarterly report" are two duties
+        if d.get("date") and any(
+                o.get("date") == d.get("date")
+                and _words(o["what"]) & _words(what) for o in out):
             continue
         out.append(d)
     return out
@@ -95,6 +98,9 @@ def ground(entities: dict | None, markdown: str) -> dict | None:
 
     * dates the text never states — "April and May" came back as
       2025-04-01 and 2025-05-01;
+    * deadline dates the text never states — "claims must be submitted
+      within 14 days" came back as a firm 30 April, which then sat in the
+      deadline feed and the calendar. The deadline stays, undated;
     * "addressed to" entries that are really the issuer/signatory — the
       model listed "General Manager (Operations)" for a notice *issued by*
       that officer, despite being told not to.
@@ -106,7 +112,10 @@ def ground(entities: dict | None, markdown: str) -> dict | None:
     out = dict(entities)
     out["dates"] = [d for d in out.get("dates") or []
                     if date_in_text(str(d), markdown)]
-    out["deadlines"] = tidy_deadlines(out.get("deadlines"))
+    out["deadlines"] = tidy_deadlines([
+        {**d, "date": d.get("date")
+         if d.get("date") and date_in_text(str(d["date"]), markdown) else None}
+        for d in out.get("deadlines") or [] if isinstance(d, dict)])
     low = markdown.lower()
     out["addressed_to"] = [
         a for a in out.get("addressed_to") or []

@@ -130,6 +130,14 @@ def require_role(minimum: str):
         header = request.headers.get("Authorization", "")
         token = header.removeprefix("Bearer ").strip()
         user = verify_token(token) if token else None
+        if user is not None:
+            # The token says who; the users table says what they may do
+            # now. A demoted or replaced account must not keep its old role
+            # for the rest of the token's 12 hours.
+            with _conn() as c:
+                row = c.execute("SELECT role FROM users WHERE username = ?",
+                                (user["username"],)).fetchone()
+            user = {**user, "role": row["role"]} if row else None
         if user is None:
             raise HTTPException(status_code=401, detail="login required")
         if ROLES.get(user["role"], -1) < ROLES[minimum]:

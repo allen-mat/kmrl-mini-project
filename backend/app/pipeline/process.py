@@ -313,6 +313,13 @@ def _phase1(path: Path, doc_id: str, markdown: str, n: int,
                  classification["department"], classification["doc_type"],
                  (classification.get("confidence") or 0) * 100)
         store.set_classification(doc_id, classification)
+        stored = store.get_document_summary(doc_id) or {}
+        if stored.get("corrected"):
+            # re-read of a document a person relabelled: their labels stand,
+            # in the index as in the store
+            classification = {**classification,
+                              "department": stored["department"],
+                              "doc_type": stored["doc_type"]}
         if n <= _REEMBED_MAX_CHUNKS:
             embed.index_document(doc_id, markdown, {
                 "filename": path.name,

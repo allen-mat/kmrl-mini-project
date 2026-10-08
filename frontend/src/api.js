@@ -11,6 +11,25 @@ export function authHeaders() {
   return t ? { Authorization: `Bearer ${t}` } : {};
 }
 
+// FastAPI sends `detail` as a string for our own errors but as a list of
+// {loc, msg} objects when a request fails validation; `new Error(list)`
+// showed people "[object Object]".
+export function errorText(detail, fallback) {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length) {
+    return detail
+      .map((d) => {
+        const field = d?.loc?.[d.loc.length - 1];
+        const msg = (d?.msg || "is not valid").replace(/^Value error, /, "");
+        return field && typeof field === "string"
+          ? `${field.replace(/_/g, " ")}: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}`
+          : msg;
+      })
+      .join("; ");
+  }
+  return fallback;
+}
+
 async function request(path, options = {}) {
   const res = await fetch(`${BASE}${path}`, {
     ...options,
@@ -22,7 +41,7 @@ async function request(path, options = {}) {
   }
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
-    throw new Error(detail.detail || `${res.status} ${res.statusText}`);
+    throw new Error(errorText(detail.detail, `${res.status} ${res.statusText}`));
   }
   return res.json();
 }
@@ -49,7 +68,7 @@ export function uploadWithProgress(file, onProgress) {
         window.dispatchEvent(new Event("kmrl:logout"));
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(body);
-      else reject(new Error(body.detail || `${xhr.status} ${xhr.statusText}`));
+      else reject(new Error(errorText(body.detail, `${xhr.status} ${xhr.statusText}`)));
     };
     xhr.onerror = () => reject(new Error("Could not reach the server"));
     const form = new FormData();
@@ -63,7 +82,7 @@ export async function downloadFile(path, filename) {
   const res = await fetch(`${BASE}${path}`, { headers: authHeaders() });
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
-    throw new Error(detail.detail || `${res.status} ${res.statusText}`);
+    throw new Error(errorText(detail.detail, `${res.status} ${res.statusText}`));
   }
   const url = URL.createObjectURL(await res.blob());
   const a = Object.assign(document.createElement("a"), {
@@ -237,7 +256,7 @@ async function sseStream(
   });
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
-    throw new Error(detail.detail || `${res.status} ${res.statusText}`);
+    throw new Error(errorText(detail.detail, `${res.status} ${res.statusText}`));
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

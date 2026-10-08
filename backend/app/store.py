@@ -90,13 +90,31 @@ def save_document(doc_id: str, filename: str, classification: dict,
                   summary: dict, markdown: str, chunks: int,
                   entities: dict | None = None,
                   language: str = "en") -> None:
+    """Write a processed document. On a re-read of an existing record the
+    human's decisions survive: labels a person corrected stay, and so does
+    a removal or duplicate hiding (INSERT OR REPLACE used to reset all
+    three to defaults)."""
     with _conn() as c:
         c.execute(
-            """INSERT OR REPLACE INTO documents
+            """INSERT INTO documents
                (doc_id, filename, kind, department, doc_type, date, subject,
                 confidence, summary, key_points, markdown, cad_meta, chunks,
                 processed_at, entities, language)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(doc_id) DO UPDATE SET
+                 filename = excluded.filename, kind = excluded.kind,
+                 department = CASE WHEN corrected = 1 THEN department
+                                   ELSE excluded.department END,
+                 doc_type = CASE WHEN corrected = 1 THEN doc_type
+                                 ELSE excluded.doc_type END,
+                 date = excluded.date, subject = excluded.subject,
+                 confidence = excluded.confidence, summary = excluded.summary,
+                 key_points = excluded.key_points,
+                 markdown = excluded.markdown, cad_meta = excluded.cad_meta,
+                 chunks = excluded.chunks,
+                 processed_at = excluded.processed_at,
+                 entities = excluded.entities, language = excluded.language,
+                 status = 'ready', error = NULL""",
             (doc_id, filename, "document",
              classification.get("department"), classification.get("doc_type"),
              classification.get("date"), classification.get("subject"),
@@ -109,9 +127,14 @@ def save_document(doc_id: str, filename: str, classification: dict,
 
 
 def set_classification(doc_id: str, classification: dict) -> None:
-    """Model labels for a record that was saved before it was classified."""
+    """Model labels for a record that was saved before it was classified.
+    Labels a person corrected are kept."""
     with _conn() as c:
-        c.execute("UPDATE documents SET department = ?, doc_type = ?, "
+        c.execute("UPDATE documents SET "
+                  "department = CASE WHEN corrected = 1 THEN department "
+                  "ELSE ? END, "
+                  "doc_type = CASE WHEN corrected = 1 THEN doc_type "
+                  "ELSE ? END, "
                   "date = ?, subject = ?, confidence = ? WHERE doc_id = ?",
                   (classification.get("department"),
                    classification.get("doc_type"),
