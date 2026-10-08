@@ -186,6 +186,7 @@ export const api = {
   duplicates: (threshold = 0.9) =>
     request(`/documents/duplicates?threshold=${threshold}`),
 
+  organizeFolders: () => request("/organize/folders"),
   organizePlan: (folder) =>
     request("/organize/plan", {
       method: "POST",

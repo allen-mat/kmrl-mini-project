@@ -19,9 +19,10 @@
 #
 # Sign in as admin/admin@2026, officer/officer@2026, or viewer/viewer@2026.
 #
-# Memory note: on a 16 GB machine both demos running at once is tight — two
-# backends each hold an embedder and a reranker, and Ollama will be juggling
-# two models. It works, but if you only need one, stop the other first.
+# Memory note: on a 16 GB machine both demos at once push the Mac into swap
+# (two backends, two models), and answers then take minutes. The memory
+# preflight (backend/scripts/preflight.py) therefore stops the other demo's
+# backend and unloads other Ollama models before this one starts.
 set -euo pipefail
 cd "$(dirname "$0")/.."       # project root
 ROOT=$(pwd)
@@ -68,6 +69,9 @@ case "$INSTALLED" in
   *) echo "   model missing — run: ollama pull $MODEL"; exit 1 ;;
 esac
 
+echo "== Memory preflight =="
+"$PY" backend/scripts/preflight.py --model "$MODEL" --port $PORT || true
+
 echo "== 2/4 Backend (port $PORT, inbox watcher on) =="
 pkill -f "$BACKEND_PATTERN" 2>/dev/null || true
 for _ in $(seq 1 20); do
@@ -78,7 +82,7 @@ if pgrep -f "$BACKEND_PATTERN" >/dev/null 2>&1; then
   echo "   previous qwen3 backend is still shutting down"
   exit 1
 fi
-nohup backend/.venv/bin/uvicorn --app-dir backend app.main:app --port "$PORT" \
+nohup backend/.venv/bin/uvicorn --app-dir backend app.main:app --port "$PORT" --timeout-graceful-shutdown 3 \
     > "$DATA/backend.log" 2>&1 &
 BACKEND_PID=$!
 backend_ready=0

@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # turn it on only if a harder task ever justifies the cost.
     llm_think: bool = False
 
+    # Watch memory pressure and swapping; when tight, unload other Ollama
+    # models and warn in the Activity log (app/memory.py).
+    memory_watchdog: bool = True
+
     # Write the activity log to data/kmrl.log as well as the live view.
     log_file: bool = True
 
@@ -63,6 +67,17 @@ class Settings(BaseSettings):
 
     # Embeddings (local, small)
     embed_model: str = "BAAI/bge-small-en-v1.5"
+
+    # Where the embedder and reranker run. "cpu" by default, because on
+    # Apple silicon PyTorch's GPU (MPS) allocator reserves far more than the
+    # models need: measured on the 16 GB Air, the two small models took
+    # 2.9 GB on "mps" against 0.69 GB on "cpu", and the backend grew to
+    # 5.9 GB during a session — as much as the LLM itself, and the main
+    # cause of the swapping that makes answers take minutes. The cost is
+    # ~0.2 s more per search (rerank 16 passages: 369 -> 581 ms); embedding
+    # is a wash (160 chunks 1.5 s -> 1.8 s, a query 11 -> 5 ms).
+    # "" lets PyTorch pick (mps/cuda) — right on a machine with real VRAM.
+    model_device: str = "cpu"
 
     # BGE models are trained with an instruction prefixed to *queries* (never
     # to indexed passages); skipping it costs measurable retrieval accuracy.

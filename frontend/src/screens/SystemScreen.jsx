@@ -62,15 +62,15 @@ export default function SystemScreen({ user }) {
       {error && <ErrorBox message={error} />}
       {!info && !error && <Spinner label="Reading system configuration…" />}
 
-      {info?.memory &&
-        info.memory.swap_used_mb / Math.max(info.memory.swap_total_mb, 1) > 0.8 && (
-          <div className="mb-6 rounded-xl border border-accent/25 bg-accent/5 px-5 py-4 text-sm leading-6 text-ink/75">
-            <span className="font-medium text-accent">Memory is tight.</span>{" "}
-            Swap is nearly full, so model calls will slow down sharply (an
-            answer that normally takes 10 seconds can take minutes). Close
-            other apps or restart the machine before a demo.
-          </div>
-        )}
+      {info?.memory?.tight && (
+        <div className="mb-6 rounded-xl border border-accent/25 bg-accent/5 px-5 py-4 text-sm leading-6 text-ink/75">
+          <span className="font-medium text-accent">Memory is tight.</span>{" "}
+          The machine is {info.memory.swapping ? "reading memory back from disk" : `under ${info.memory.pressure} memory pressure`},
+          so model calls will slow down sharply (an answer that normally takes
+          10 seconds can take minutes). Docket has already unloaded any other
+          models; close other apps, or restart the machine before a demo.
+        </div>
+      )}
 
       {info && (
         <div className="grid gap-6 md:grid-cols-2">
@@ -129,18 +129,24 @@ export default function SystemScreen({ user }) {
                 <Mono>{info.ocr_languages}</Mono>
               </Row>
               {info.memory && (
-                <Row label="Swap in use">
-                  <span
-                    className={
-                      info.memory.swap_used_mb / Math.max(info.memory.swap_total_mb, 1) > 0.8
-                        ? "text-accent"
-                        : ""
-                    }
-                  >
-                    {(info.memory.swap_used_mb / 1024).toFixed(1)} of{" "}
-                    {(info.memory.swap_total_mb / 1024).toFixed(1)} GB
-                  </span>
-                </Row>
+                <>
+                  <Row label="Memory">
+                    <span className={info.memory.tight ? "text-accent" : ""}>
+                      {info.memory.tight
+                        ? info.memory.swapping
+                          ? "Swapping now"
+                          : `Pressure ${info.memory.pressure}`
+                        : "Normal"}
+                      {info.memory.ram_available_mb != null &&
+                        ` · ${(info.memory.ram_available_mb / 1024).toFixed(1)} GB free`}
+                    </span>
+                  </Row>
+                  {info.memory.backend_mb != null && (
+                    <Row label="This backend uses">
+                      {(info.memory.backend_mb / 1024).toFixed(1)} GB
+                    </Row>
+                  )}
+                </>
               )}
               <Row label="Where it runs">
                 {info.local_only === false ? (

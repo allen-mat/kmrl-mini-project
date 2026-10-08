@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Badge, ErrorBox, Mono, PageHeader, Spinner } from "./ui";
 
@@ -7,6 +7,19 @@ export default function OrganizeScreen() {
   const [plan, setPlan] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [suggested, setSuggested] = useState([]);
+
+  // Offer folders that actually contain documents, and start with the
+  // first, so Preview never runs on an empty default folder.
+  useEffect(() => {
+    api
+      .organizeFolders()
+      .then((r) => {
+        setSuggested(r.folders || []);
+        if (r.folders?.length) setFolder((f) => f || r.folders[0].path);
+      })
+      .catch(() => {});
+  }, []);
 
   async function run(apply) {
     setBusy(true);
@@ -36,7 +49,7 @@ export default function OrganizeScreen() {
           value={folder}
           onChange={(e) => setFolder(e.target.value)}
           aria-label="Folder path"
-          placeholder="Folder path, e.g. data/demo_corpus (blank uses data/archive)"
+          placeholder="Folder path, e.g. data/demo_corpus"
           className="min-w-0 flex-1 bg-transparent px-4 py-3 font-mono text-sm text-ink outline-none placeholder:font-sans placeholder:text-ink/32"
         />
         <button
@@ -58,6 +71,26 @@ export default function OrganizeScreen() {
       <p className="mt-2 px-1 text-xs text-ink/40">
         Preview first. Nothing is written until you copy.
       </p>
+      {suggested.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 px-1 text-xs text-ink/45">
+          <span>Folders with documents:</span>
+          {suggested.map((s) => (
+            <button
+              key={s.path}
+              type="button"
+              onClick={() => {
+                setFolder(s.path);
+                setPlan(null);
+              }}
+              className={`rounded-md border px-2 py-1 font-mono ${
+                folder === s.path ? "border-brand/50 text-brand" : "border-line text-ink/60 hover:text-ink"
+              }`}
+            >
+              {s.path} · {s.files}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="mt-8">
         {busy && (

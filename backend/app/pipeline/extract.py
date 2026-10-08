@@ -51,6 +51,9 @@ def clean_entities(raw: dict) -> dict:
                 ][:10]
             else:
                 out[key] = [str(v)[:80] for v in val if v][:10]
+    # "Rs crore" with no figure is a unit, not an amount
+    out["amounts"] = [a for a in out["amounts"]
+                      if any(ch.isdigit() for ch in a)]
     return out
 
 

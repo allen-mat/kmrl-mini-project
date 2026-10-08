@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, BASE } from "../api";
-import { Badge, Mono } from "./ui";
+import { Badge, Mono, Markdown } from "./ui";
 
 function LabelEditor({ doc, onSaved }) {
   const [taxonomy, setTaxonomy] = useState(null);
@@ -208,7 +208,7 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
           {noting && (
             <Section title="Office noting (draft)">
               <div className="panel px-6 py-5">
-                <div className="prose-draft">{noting}</div>
+                <Markdown text={noting} className="prose-draft" />
               </div>
             </Section>
           )}

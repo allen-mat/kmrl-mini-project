@@ -119,6 +119,12 @@ def set_classification(doc_id: str, classification: dict) -> None:
                    classification.get("confidence"), doc_id))
 
 
+def set_date(doc_id: str, date: str | None) -> None:
+    with _conn() as c:
+        c.execute("UPDATE documents SET date = ? WHERE doc_id = ?",
+                  (date, doc_id))
+
+
 def update_enrichment(doc_id: str, summary: dict,
                       entities: dict | None) -> None:
     """Fill in the summary/key points/entities of an already-ready record

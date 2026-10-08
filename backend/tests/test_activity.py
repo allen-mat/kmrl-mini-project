@@ -201,7 +201,8 @@ def test_summary_continues_the_classifier_conversation(monkeypatch):
     monkeypatch.setattr(settings, "llm_think", False)
     good = {"department": "Safety", "doc_type": "Circular",
             "date": "2026-05-01", "subject": "psd", "confidence": 0.9}
-    monkeypatch.setattr(classify, "chat_json", lambda *a, **k: dict(good))
+    monkeypatch.setattr(classify, "chat_json_scored",
+                        lambda *a, **k: (dict(good), {}))
     sent = {}
 
     def fake_messages(messages, temperature=0.2, json_mode=False, schema=None):
@@ -248,7 +249,7 @@ def test_ask_context_keeps_top_passages_and_drops_irrelevant(monkeypatch):
     monkeypatch.setattr(settings, "reranker_model", "x")
     hits = [{"score": s} for s in (0.9, 0.001, 0.0005, 0.3, 0.001, 0.0)]
     kept = ask._prune(hits)
-    assert [h["score"] for h in kept] == [0.9, 0.001, 0.0005, 0.3]
+    assert [h["score"] for h in kept] == [0.9, 0.001, 0.3]   # top 2 + relevant
     monkeypatch.setattr(settings, "reranker_model", "")
     assert ask._prune(hits) == hits
 
@@ -350,7 +351,7 @@ def test_long_pdfs_take_the_fast_reader(tmp_path, monkeypatch):
     assert "platform screen doors" in md
 
 
-def test_pending_summaries_wait_while_someone_is_asking():
+def test_queued_work_waits_while_someone_is_asking():
     import time
 
     from app.pipeline import process
@@ -358,9 +359,9 @@ def test_pending_summaries_wait_while_someone_is_asking():
     order = []
     with process.interactive():
         s = process._submit(process._PHASE2, lambda: order.append("summary"))
+        c = process._submit(process._PHASE1, lambda: order.append("classify"))
         time.sleep(0.5)
-        assert order == []                  # held while the question runs
-        process._submit(process._PHASE1,
-                        lambda: order.append("classify")).result(timeout=5)
+        assert order == []                  # nothing starts during a question
+    c.result(timeout=5)
     s.result(timeout=5)
-    assert order[-1] == "summary"
+    assert order == ["classify", "summary"]     # then in priority order

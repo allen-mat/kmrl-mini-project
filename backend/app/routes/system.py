@@ -71,18 +71,12 @@ def _loaded_models() -> list[dict]:
 
 
 def _memory() -> dict | None:
-    """Swap use is the early warning on a 16 GB machine: once it fills, an
-    /ask that normally takes 10s can take 20 minutes."""
-    import subprocess
+    """Live memory picture: pressure level, active swapping, free RAM, and
+    this backend's own size (see app/memory.py)."""
+    from app import memory
 
     try:
-        out = subprocess.run(["sysctl", "-n", "vm.swapusage"],
-                             capture_output=True, text=True, timeout=2).stdout
-        parts = dict(p.split(" = ") for p in out.strip().split("  ")
-                     if " = " in p)
-        total = float(parts["total"].rstrip("M"))
-        used = float(parts["used"].rstrip("M"))
-        return {"swap_total_mb": total, "swap_used_mb": used}
+        return memory.snapshot()
     except Exception:
         return None
 

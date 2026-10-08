@@ -43,7 +43,9 @@ function toRecord(doc) {
 
 function fmtSize(n) {
   if (n == null) return "";
-  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+  if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+  return `${n} bytes`;
 }
 
 // Run `fn` over `items` with at most `limit` in flight.

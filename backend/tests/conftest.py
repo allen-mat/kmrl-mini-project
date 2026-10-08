@@ -10,6 +10,8 @@ from pathlib import Path
 # before app.config is imported: keep test log lines out of data/kmrl.log
 os.environ.setdefault("KMRL_LOG_FILE", "false")
 os.environ.setdefault("KMRL_WARM_PIPELINE", "false")
+# never let a test run unload the model a live demo is using
+os.environ.setdefault("KMRL_MEMORY_WATCHDOG", "false")
 
 import pytest
 

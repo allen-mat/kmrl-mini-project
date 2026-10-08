@@ -34,12 +34,14 @@ def search(q: str = Query(..., description="natural-language query"),
             "best_score": None,
             "snippets": [],
         })
-        score = round(hit["score"], 4)
+        score = round(rank.match_percent(hit), 4)
+        weak = hit["score"] < rank.WEAK_SCORE and "logit" in hit
         entry["snippets"].append({
             "text": embed.strip_header(hit["text"])[:500], "score": score,
         })
         if entry["best_score"] is None or score > entry["best_score"]:
             entry["best_score"] = score
+            entry["weak"] = weak
 
     # attach summaries from the document store where we have them
     for doc_id, entry in docs.items():
@@ -50,5 +52,10 @@ def search(q: str = Query(..., description="natural-language query"),
             entry["date"] = record["date"]
 
     results = sorted(docs.values(), key=lambda d: -(d["best_score"] or 0))
+    # Retrieval always returns its top k, even for a query the archive knows
+    # nothing about ("cricket world cup final score" listed six documents
+    # at 0%). Say so instead of presenting them as results.
     return {"query": q, "results": results, "chunks_searched": len(hits),
+            "weak_only": bool(results) and all(d.get("weak")
+                                               for d in results),
             "took_ms": round((time.perf_counter() - t0) * 1000)}

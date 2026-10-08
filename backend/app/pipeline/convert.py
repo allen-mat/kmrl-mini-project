@@ -103,14 +103,24 @@ def _docling():
     """One DocumentConverter for the process lifetime. Constructing it loads
     the layout/table-detection models (tens of seconds) — paying that on
     every upload was the single biggest ingestion cost."""
-    from docling.document_converter import DocumentConverter
+    from docling.document_converter import DocumentConverter, PdfFormatOption
+    from docling.datamodel.accelerator_options import AcceleratorOptions
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.pipeline_options import PdfPipelineOptions
+
+    from app.config import settings
 
     t0 = time.perf_counter()
-    conv = DocumentConverter()
+    # Same device policy as the embedder (config.model_device). Measured on
+    # the Air, 4 PDFs: GPU 9.1 s / 2.1 GB, CPU 6.9 s / 1.2 GB — the layout
+    # models are small enough that the GPU's setup costs more than it saves.
+    opts = PdfPipelineOptions(accelerator_options=AcceleratorOptions(
+        device=settings.model_device or "auto"))
+    conv = DocumentConverter(format_options={
+        InputFormat.PDF: PdfFormatOption(pipeline_options=opts)})
     try:
         # The PDF pipeline (layout + table models) is built lazily on the
         # first convert; build it now so that cost lands on startup warm-up.
-        from docling.datamodel.base_models import InputFormat
         conv.initialize_pipeline(InputFormat.PDF)
     except Exception as e:
         log.debug("Docling PDF pipeline pre-load skipped: %s", e)

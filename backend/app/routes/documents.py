@@ -162,9 +162,13 @@ def export_corrections_jsonl():
 
 @router.get("/actions")
 def upcoming_actions():
-    """Deadlines and action items extracted across the archive, soonest
-    first (undated ones last) — the 'what needs attention' feed."""
+    """Deadlines and action items extracted across the archive — the 'what
+    needs attention' feed. Upcoming ones first, soonest first; then undated;
+    then those already past, most recent first, flagged `passed`."""
     import json as _json
+    from datetime import date as _date
+
+    today = _date.today().isoformat()
 
     items = []
     with store._conn() as c:
@@ -178,9 +182,16 @@ def upcoming_actions():
         for d in ent.get("deadlines", []):
             items.append({"doc_id": r["doc_id"], "filename": r["filename"],
                           "department": r["department"],
-                          "date": d.get("date"), "what": d.get("what")})
-    items.sort(key=lambda i: (i["date"] is None, i["date"] or ""))
-    return {"actions": items}
+                          "date": d.get("date"), "what": d.get("what"),
+                          "passed": bool(d.get("date"))
+                          and d.get("date") < today})
+    upcoming = sorted((i for i in items if i["date"] and not i["passed"]),
+                      key=lambda i: i["date"])
+    undated = [i for i in items if not i["date"]]
+    passed = sorted((i for i in items if i["passed"]),
+                    key=lambda i: i["date"], reverse=True)
+    return {"actions": upcoming + undated + passed,
+            "upcoming": len(upcoming), "passed": len(passed)}
 
 
 @router.get("/actions.ics")
@@ -344,13 +355,15 @@ def patch_labels(doc_id: str, patch: LabelPatch,
     return doc
 
 
+_PRECEDENT_MIN = 0.85
+
+
 @router.post("/{doc_id}/noting")
 def draft_noting(doc_id: str, user: dict = auth.Officer):
     """Draft an office noting sheet for this document — subject, gist,
     precedents from similar documents, recommended action. A starting
     point for the officer, generated entirely on this machine."""
-    from app.pipeline import embed
-    from app.pipeline.llm import chat
+    from app.pipeline import process
 
     doc = store.get_document(doc_id)
     if doc is None:
@@ -358,8 +371,19 @@ def draft_noting(doc_id: str, user: dict = auth.Officer):
     if doc.get("kind") == "cad" or not doc.get("markdown"):
         raise HTTPException(status_code=400,
                             detail="noting drafts need a text document")
+    with process.interactive():          # background summaries step aside
+        return _draft_noting(doc_id, doc, user)
 
-    precedents = embed.similar_to(doc_id, k=3)
+
+def _draft_noting(doc_id: str, doc: dict, user: dict) -> dict:
+    from app.pipeline import embed
+    from app.pipeline.llm import chat, strip_fences
+
+    # Every KMRL document is ~0.77 similar to every other (same letterhead,
+    # same vocabulary), and given those the model wrote "likely contains…"
+    # guesses. Only genuinely close documents count as precedents.
+    precedents = [p for p in embed.similar_to(doc_id, k=3)
+                  if p.get("score", 0) >= _PRECEDENT_MIN]
     prec_text = "\n".join(
         f"- {p.get('filename')} ({p.get('department')}/{p.get('doc_type')}): "
         f"{(p.get('summary') or '')[:150]}" for p in precedents) or "none"
@@ -376,8 +400,12 @@ def draft_noting(doc_id: str, user: dict = auth.Officer):
             "**Points for consideration** (bullets), and **Recommendation** "
             "(one clear sentence, may propose 'for approval' / 'for "
             "information' / 'needs clarification'). Formal, factual, "
-            "nothing invented."),
+            "nothing invented. List a related document under Precedents "
+            "only if its summary shows it bears on this subject, saying "
+            "how; otherwise write 'None on file'. Do not guess what a "
+            "document might contain."),
         temperature=0.2)
+    draft = strip_fences(draft)
     auth.audit(user["username"], "noting_draft", doc["filename"])
     return {"doc_id": doc_id, "noting": draft,
             "precedents": [p.get("doc_id") for p in precedents]}

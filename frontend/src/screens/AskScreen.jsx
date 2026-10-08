@@ -1,27 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, askStream } from "../api";
-import { Badge, ErrorBox, PageHeader } from "./ui";
+import { Badge, ErrorBox, Markdown, PageHeader } from "./ui";
 
-// Renders "…text [1] more [2]…" with the [n] citations as jade markers.
+// The answer as Markdown, with the [n] citations as jade markers.
 function AnswerText({ text }) {
-  const parts = text.split(/(\[\d+\])/g);
-  return (
-    <div className="whitespace-pre-wrap text-[15px] leading-7 text-ink/85">
-      {parts.map((p, i) => {
-        const m = p.match(/^\[(\d+)\]$/);
-        return m ? (
-          <sup
-            key={i}
-            className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-brand/15 px-1 text-[10px] font-semibold text-brand"
-          >
-            {m[1]}
-          </sup>
-        ) : (
-          <span key={i}>{p}</span>
-        );
-      })}
-    </div>
-  );
+  return <Markdown text={text} className="text-[15px] leading-7 text-ink/85" />;
 }
 
 function Sources({ sources }) {

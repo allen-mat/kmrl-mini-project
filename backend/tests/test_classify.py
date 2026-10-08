@@ -12,7 +12,7 @@ GOOD = {"department": "Safety", "doc_type": "Circular",
 
 
 def test_valid_first_answer_passes_through(monkeypatch):
-    monkeypatch.setattr(clf, "chat_json", lambda *a, **k: dict(GOOD))
+    monkeypatch.setattr(clf, "chat_json_scored", lambda *a, **k: (dict(GOOD), {}))
     out = clf.classify("some text")
     assert out["department"] == "Safety"
     assert out["confidence"] == 0.9
@@ -25,9 +25,9 @@ def test_invalid_then_valid_retries_once(monkeypatch):
 
     def fake(prompt, system=None, schema=None):
         calls.append(prompt)
-        return answers[len(calls) - 1]
+        return answers[len(calls) - 1], {}
 
-    monkeypatch.setattr(clf, "chat_json", fake)
+    monkeypatch.setattr(clf, "chat_json_scored", fake)
     out = clf.classify("some text")
     assert len(calls) == 2
     assert "invalid" in calls[1]          # retry prompt carries the error
@@ -36,7 +36,7 @@ def test_invalid_then_valid_retries_once(monkeypatch):
 
 def test_still_invalid_degrades_safely(monkeypatch):
     bad = {"department": "Bogus", "doc_type": "AlsoBogus", "date": "12/05/26"}
-    monkeypatch.setattr(clf, "chat_json", lambda *a, **k: dict(bad))
+    monkeypatch.setattr(clf, "chat_json_scored", lambda *a, **k: (dict(bad), {}))
     out = clf.classify("some text")
     assert out["department"] == "Administration"  # safe default
     assert out["doc_type"] == "Report"
@@ -48,7 +48,7 @@ def test_llm_exception_degrades_not_raises(monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("ollama down")
 
-    monkeypatch.setattr(clf, "chat_json", boom)
+    monkeypatch.setattr(clf, "chat_json_scored", boom)
     out = clf.classify("some text")
     assert out["department"] == "Administration"
     assert out["confidence"] == 0.0
@@ -89,3 +89,27 @@ def test_excerpt_keeps_the_signature_block():
 def test_short_documents_are_sent_whole():
     doc = "A short circular about lift maintenance."
     assert clf._excerpt(doc) == doc
+
+
+def test_confidence_comes_from_label_probabilities(monkeypatch):
+    # the model's self-rating (0.9) is replaced by P(dept) * P(type)
+    monkeypatch.setattr(clf, "chat_json_scored", lambda *a, **k: (
+        dict(GOOD), {"department": 0.8, "doc_type": 0.5}))
+    assert clf.classify("some text")["confidence"] == 0.4
+
+
+def test_date_the_document_never_states_is_dropped(monkeypatch):
+    monkeypatch.setattr(clf, "chat_json_scored",
+                        lambda *a, **k: (dict(GOOD), {}))
+    assert clf.classify("Station revenue table, no date")["date"] is None
+    assert clf.classify("Circular dated 12 May 2026")["date"] == "2026-05-12"
+
+
+def test_date_in_text_reads_common_forms():
+    f = clf.date_in_text
+    assert f("2026-10-02", "Date: 02October 2026")           # OCR run-on
+    assert f("2026-03-05", "dated 05/03/2026")
+    assert f("2026-12-31", "no later than 31st December, 2026")
+    assert f("2026-10-14", "from 14 October to 16 October 2026")
+    assert not f("2026-03-05", "dated 15/03/2026")
+    assert not f("2026-11-18", "Prepared by Finance, 2026")

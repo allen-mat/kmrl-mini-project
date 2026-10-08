@@ -28,15 +28,27 @@ _COMBINED_SYSTEM = (
     "extract their key metadata. Be factual and concise; never invent "
     "details not present in the text. Reply with ONLY a JSON object with "
     "these keys:\n"
-    '  "summary": 2-3 sentence factual summary\n'
-    '  "key_points": list of 3-5 short strings\n'
+    '  "summary": 2-3 sentences that state the document\'s main decision, '
+    "change, finding or figure WITH its concrete values (numbers, amounts, "
+    "names, dates) — e.g. \"retention raised from 30 to 45 days from 1 Nov "
+    "2026\", not \"updates the retention period\". For a table, name the "
+    "top and bottom rows and their values.\n"
+    '  "key_points": list of 3-5 strings of at most 20 words, each with a '
+    "concrete fact\n"
+    '  "issued_on": the date the document itself was issued, signed or '
+    "dated, ISO YYYY-MM-DD, or null if it states none. NOT a deadline, "
+    "effective date or the period it covers.\n"
     '  "entities": object with keys:\n'
     '     "reference_numbers": list of document/file reference codes\n'
-    '     "dates": list of dates mentioned, ISO YYYY-MM-DD where possible\n'
+    '     "dates": up to 6 key dates mentioned, ISO YYYY-MM-DD\n'
     '     "deadlines": list of {"date": ISO date or null, "what": short '
-    "phrase} for anything that must happen by a date\n"
-    '     "amounts": list of monetary amounts as written (with currency)\n'
-    '     "addressed_to": list of roles/departments/people addressed\n'
+    "phrase} for things that must be done, or that come into force, by a "
+    "date (submissions, payments, repairs, deliveries, inspections, a rule "
+    "taking effect) — not the end date of an event or a period\n"
+    '     "amounts": list of monetary amounts exactly as written, each with '
+    "its number and currency (\"Rs. 2.4 crore\"); skip a bare unit\n"
+    '     "addressed_to": up to 4 roles/departments/people the document is '
+    "directed at — not its author or signatory\n"
     "Use [] when nothing fits."
 )
 
@@ -229,8 +241,11 @@ def _parse_combined(raw: dict) -> tuple[dict, dict] | None:
               if str(p).strip()][:8]
     if not summary:
         return None
-    return ({"summary": summary, "key_points": points},
-            extract.clean_entities(raw.get("entities") or {}))
+    entities = extract.clean_entities(raw.get("entities") or {})
+    issued = raw.get("issued_on")
+    if isinstance(issued, str) and classify._DATE_RE.match(issued):
+        entities["issued_on"] = issued
+    return {"summary": summary, "key_points": points}, entities
 
 
 def _followup_pass(trace: dict) -> tuple[dict, dict] | None:

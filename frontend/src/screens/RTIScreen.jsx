@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Badge, ErrorBox, PageHeader, Spinner } from "./ui";
+import { Badge, ErrorBox, PageHeader, Spinner, Markdown } from "./ui";
 
 export default function RTIScreen() {
   const [text, setText] = useState("");
@@ -69,7 +69,7 @@ export default function RTIScreen() {
                     Copy text
                   </button>
                 </div>
-                <div className="prose-draft max-w-[68ch]">{result.draft}</div>
+                <Markdown text={result.draft} className="prose-draft max-w-[68ch]" />
                 <p className="mt-8 border-t border-line pt-4 text-xs text-accent/80">
                   Draft only. The PIO must check it against the original records
                   before it is issued.

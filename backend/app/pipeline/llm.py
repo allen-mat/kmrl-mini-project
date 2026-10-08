@@ -16,7 +16,9 @@ change. Data governance stays a deployment decision: point it at hardware the
 data is allowed to reach.
 """
 import json
+import threading
 import time
+from contextlib import contextmanager
 
 import httpx
 
@@ -107,7 +109,47 @@ def _apply_no_think(messages: list[dict]) -> list[dict]:
 
 
 def _ollama_chat(messages: list[dict], temperature: float,
-                 json_mode: bool, schema: dict | None = None) -> str:
+                 json_mode: bool, schema: dict | None = None,
+                 logprobs: bool = False) -> str:
+    return _ollama_call(messages, temperature, json_mode, schema,
+                        logprobs)["message"]["content"].strip()
+
+
+class Preempted(BaseException):
+    """A background generation was abandoned so a person could be served.
+
+    BaseException, not Exception: the pipeline's "log and carry on" handlers
+    must not swallow it — the task is requeued, not failed.
+    """
+
+
+_PREEMPT = threading.local()
+
+
+@contextmanager
+def preemptible(should_stop):
+    """Within this block, Ollama calls on this thread stream and abandon the
+    generation as soon as `should_stop()` turns true.
+
+    Ollama serves one request at a time. Without this, a question asked while
+    a 15-30 s summary is being written waits for all of it (measured: 26 s to
+    answer, against 8 s on an idle model). Dropping the connection makes
+    Ollama stop generating at once; the summary is redone afterwards.
+    """
+    _PREEMPT.check = should_stop
+    try:
+        yield
+    finally:
+        _PREEMPT.check = None
+
+
+def _ollama_call(messages: list[dict], temperature: float, json_mode: bool,
+                 schema: dict | None = None, logprobs: bool = False) -> dict:
+    """One non-streaming /api/chat call; returns Ollama's whole reply."""
+    should_stop = getattr(_PREEMPT, "check", None)
+    if should_stop is not None and not logprobs:
+        return _ollama_call_preemptible(messages, temperature, json_mode,
+                                        schema, should_stop)
     messages = _apply_no_think(messages)
     payload: dict = {
         "model": settings.llm_model,
@@ -117,6 +159,9 @@ def _ollama_chat(messages: list[dict], temperature: float,
         "think": settings.llm_think,
         "options": {"temperature": temperature},
     }
+    if logprobs:
+        payload["logprobs"] = True
+        payload["top_logprobs"] = _TOP_LOGPROBS
     # A JSON *schema* constrains decoding token-by-token, so an enum field
     # cannot come back outside its list — that turns "validate then retry"
     # into "can't be wrong", and saves the retry generation. Plain `json`
@@ -141,7 +186,127 @@ def _ollama_chat(messages: list[dict], temperature: float,
               data.get("prompt_eval_count"), data.get("eval_count"),
               (data.get("load_duration") or 0) / 1e9,
               gen_s=(data.get("eval_duration") or 0) / 1e9 or None)
-    return data["message"]["content"].strip()
+    return data
+
+
+def _ollama_call_preemptible(messages, temperature, json_mode, schema,
+                             should_stop) -> dict:
+    """_ollama_call over a stream, so it can be abandoned between tokens."""
+    if should_stop():
+        raise Preempted()
+    payload: dict = {
+        "model": settings.llm_model,
+        "messages": _apply_no_think(messages),
+        "stream": True,
+        "keep_alive": settings.llm_keep_alive,
+        "think": settings.llm_think,
+        "options": {"temperature": temperature},
+    }
+    if schema is not None:
+        payload["format"] = schema
+    elif json_mode:
+        payload["format"] = "json"
+    t0 = time.perf_counter()
+    parts: list[str] = []
+    try:
+        with httpx.stream("POST", f"{settings.llm_base_url}/api/chat",
+                          json=payload, timeout=180) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                piece = json.loads(line)
+                parts.append(piece.get("message", {}).get("content", ""))
+                if piece.get("done"):
+                    _log_call(settings.llm_model, time.perf_counter() - t0,
+                              piece.get("prompt_eval_count"),
+                              piece.get("eval_count"),
+                              (piece.get("load_duration") or 0) / 1e9,
+                              gen_s=(piece.get("eval_duration") or 0) / 1e9
+                              or None)
+                    return {**piece, "message": {"role": "assistant",
+                                                 "content": "".join(parts)}}
+                if should_stop():
+                    log.info("Paused a background generation after %.1fs "
+                             "so a question can be answered first",
+                             time.perf_counter() - t0)
+                    raise Preempted()
+    except httpx.ConnectError as e:
+        log.error("Cannot reach Ollama at %s — is it running? (ollama serve)",
+                  settings.llm_base_url)
+        raise RuntimeError("The local model server (Ollama) is not running") from e
+    raise RuntimeError("Ollama ended the reply without finishing it")
+
+
+# Alternatives Ollama reports per generated token. Enough to see every
+# department/doc-type the model seriously considered.
+_TOP_LOGPROBS = 20
+
+
+def chat_json_scored(prompt: str, system: str | None,
+                     schema: dict) -> tuple[dict, dict[str, float]]:
+    """chat_json() plus how sure the model was of each enum field.
+
+    Asking a model to rate its own confidence is useless — qwen3 said 0.95
+    for every document, so the review queue never flagged anything. The
+    real signal is in the token probabilities: for each enum field
+    (department, doc_type) this returns the probability of the label it
+    chose among the allowed labels it considered for that slot. Two labels
+    in close contention -> ~0.5; one obvious label -> ~1.0.
+
+    Only Ollama reports these; other backends return {} and the caller
+    keeps the model's own figure.
+    """
+    messages = ([{"role": "system", "content": system}] if system else [])
+    messages.append({"role": "user", "content": prompt})
+    if settings.llm_backend != "ollama":
+        return parse_json(chat_messages(messages, 0.0, True, schema)), {}
+    data = _ollama_call(messages, 0.0, True, schema, logprobs=True)
+    content = data["message"]["content"].strip()
+    result = parse_json(content)
+    scores: dict[str, float] = {}
+    try:
+        for field, spec in (schema.get("properties") or {}).items():
+            if "enum" in spec:
+                p = _label_probability(content, data.get("logprobs") or [],
+                                       field, spec["enum"])
+                if p is not None:
+                    scores[field] = p
+    except Exception as e:          # a scoring problem must never cost labels
+        log.debug("Could not score labels from logprobs: %s", e)
+    return result, scores
+
+
+def _label_probability(content: str, tokens: list[dict], field: str,
+                       allowed: list[str]) -> float | None:
+    """P(chosen label) among the allowed labels, at the label's first token.
+
+    The probabilities Ollama reports are the model's own, before the JSON
+    schema masks out disallowed tokens, so out-of-list candidates are
+    dropped and the allowed ones renormalised.
+    """
+    import math
+    import re
+
+    m = re.search(r'"%s"\s*:\s*"' % re.escape(field), content)
+    if not m:
+        return None
+    start, pos = m.end(), 0
+    for tok in tokens:
+        text = tok.get("token") or ""
+        if pos <= start < pos + len(text) or (pos >= start and text):
+            alts = {a["token"]: math.exp(a["logprob"])
+                    for a in tok.get("top_logprobs") or []}
+            alts.setdefault(text, math.exp(tok.get("logprob", 0.0)))
+            mass = {t: p for t, p in alts.items()
+                    if t.strip() and any(lbl.startswith(t.strip())
+                                         for lbl in allowed)}
+            chosen = sum(p for t, p in mass.items()
+                         if text.strip().startswith(t.strip()))
+            total = sum(mass.values())
+            return round(chosen / total, 3) if total > 0 else None
+        pos += len(text)
+    return None
 
 
 def _openai_chat(messages: list[dict], temperature: float, json_mode: bool,
@@ -216,6 +381,17 @@ def chat_messages(messages: list[dict], temperature: float = 0.2,
     if settings.llm_backend == "openai":
         return _openai_chat(messages, temperature, json_mode, schema)
     return _ollama_chat(messages, temperature, json_mode, schema)
+
+
+def strip_fences(text: str) -> str:
+    """Drop a ```markdown … ``` wrapper the model sometimes puts round a
+    whole reply — the UI renders Markdown itself and showed the fence."""
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.split("\n", 1)[1] if "\n" in t else ""
+        if t.rstrip().endswith("```"):
+            t = t.rstrip()[:-3]
+    return t.strip()
 
 
 def parse_json(raw: str) -> dict:

@@ -164,14 +164,26 @@ export default function App() {
   const seesActivity = ROLE_RANK[user.role] >= ROLE_RANK.officer;
   const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : "search";
 
+  // The backend's memory watchdog says when the machine is paging; answers
+  // then take minutes instead of seconds, so say it where people look.
+  const memoryTight = health?.memory?.tight;
+
   const status = (
     <div className="flex items-center gap-2 text-[13px] text-ink/55">
       <span
         className={`h-2 w-2 rounded-full ${
-          health === null ? "bg-ink/30" : llmOk ? "bg-brand" : "bg-danger"
+          health === null
+            ? "bg-ink/30"
+            : !llmOk
+              ? "bg-danger"
+              : memoryTight
+                ? "bg-accent"
+                : "bg-brand"
         }`}
       />
-      {health === null
+      {memoryTight
+        ? "Memory low: close other apps"
+        : health === null
         ? "Checking model…"
         : llmOk
           ? `${health.model || "Local model"} ready`
@@ -245,7 +257,7 @@ export default function App() {
             <PipelineStatus onOpen={() => setTab("activity")} />
           </div>
           <div key={activeTab} className="page-enter">
-            {activeTab === "search" && <SearchScreen />}
+            {activeTab === "search" && <SearchScreen user={user} />}
             {activeTab === "ask" && <AskScreen />}
             {activeTab === "upload" && <UploadScreen />}
             {activeTab === "documents" && <DocumentsScreen />}

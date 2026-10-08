@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app import activity, auth
-from app.config import settings
+from app.config import PROJECT_ROOT, settings
 from app.pipeline import convert, organize
 from app.pipeline.process import _doc_id, process_file
 
@@ -26,8 +26,56 @@ class OrganizeRequest(BaseModel):
     apply: bool = False
 
 
+# data/ subfolders that hold the app's own state, never documents to sort
+_INTERNAL = {"chroma_db", "organized", "inbox", "backups", "results",
+             "dataset", "finetune", "adapters", "qwen3", "archive"}
+
+
+def _doc_files(folder: Path) -> list[Path]:
+    from app.routes.upload import SUPPORTED
+
+    return [p for p in folder.rglob("*")
+            if p.is_file() and p.suffix.lower() in SUPPORTED
+            and not any(part.startswith(".") for part in
+                        p.relative_to(folder).parts)]
+
+
+def _suggestions() -> list[dict]:
+    """Folders worth organizing: the archive folder, then data/* folders
+    that actually contain documents (internal state folders excluded)."""
+    found = []
+    candidates = [Path(settings.archive_dir)] + sorted(
+        p for p in (PROJECT_ROOT / "data").glob("*")
+        if p.is_dir() and p.name not in _INTERNAL
+        and not p.name.startswith("."))
+    for folder in candidates:
+        if not folder.is_dir():
+            continue
+        n = len(_doc_files(folder))
+        if n:
+            try:
+                shown = str(folder.relative_to(PROJECT_ROOT))
+            except ValueError:
+                shown = str(folder)
+            found.append({"path": shown, "files": n})
+    return found
+
+
 def _resolve_folder(folder: str | None) -> Path:
-    path = Path(folder) if folder else Path(settings.archive_dir)
+    if not folder:
+        path = Path(settings.archive_dir)
+        if not path.is_dir() or not _doc_files(path):
+            tips = ", ".join(f"{s['path']} ({s['files']} files)"
+                             for s in _suggestions()[:3])
+            raise HTTPException(
+                status_code=400,
+                detail=f"The default folder {path.name}/ has no documents. "
+                       "Type a folder path"
+                       + (f" — for example {tips}." if tips else "."))
+        return path
+    path = Path(folder).expanduser()
+    if not path.is_absolute():
+        path = PROJECT_ROOT / path      # same answer whatever the cwd
     if not path.is_dir():
         raise HTTPException(status_code=400, detail=f"not a folder: {path}")
     return path
@@ -89,6 +137,12 @@ def _plan_folder(folder: Path, apply: bool) -> dict:
         "entries": entries,
         "errors": errors,
     }
+
+
+@router.get("/folders")
+def folders():
+    """Folders that contain documents, for the Organize screen to offer."""
+    return {"folders": _suggestions()}
 
 
 @router.post("/plan")

@@ -275,7 +275,6 @@ body {
   font-optical-sizing: auto;
   font-size: 17px;
   line-height: 1.65;
-  white-space: pre-wrap;
   color: color-mix(in srgb, var(--color-ink) 88%, transparent);
 }
 

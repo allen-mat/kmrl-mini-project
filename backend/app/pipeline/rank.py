@@ -119,15 +119,42 @@ def _cross_encode(query: str, hits: list[dict]) -> list[dict]:
                                  batch_size=8,
                                  activation_fn=torch.nn.Identity())
     for h, s in zip(hits, scores):
+        h["logit"] = float(s)
         h["score"] = 1.0 / (1.0 + math.exp(-float(s)))
     return hits
 
 
+# Below this reranker probability a passage is unrelated to the query
+# (same cut /ask prunes at). Search marks such results as weak.
+WEAK_SCORE = 0.02
+
+
+def match_percent(hit: dict) -> float:
+    """The 0-1 "match" shown to people.
+
+    The reranker's probability saturates: any passage on the right topic
+    scores 99-100%, so the top two results of "how long is CCTV footage
+    kept" both read 100% although one is the circular and the other a
+    report that mentions CCTV in passing. Spreading the raw logit (÷4) keeps
+    the same order and the same 50% midpoint while letting a strong match
+    (~95%) stand clear of a passing mention (~80%).
+    """
+    if "logit" in hit:
+        return 1.0 / (1.0 + math.exp(-hit["logit"] / 4.0))
+    return hit["score"]
+
+
 def retrieve(query: str, k: int = 6, department: str | None = None,
-             doc_type: str | None = None) -> list[dict]:
-    """Top-k chunks: vector ∪ BM25 candidates, blended score, reranked."""
+             doc_type: str | None = None,
+             max_per_doc: int = 2) -> list[dict]:
+    """Top-k chunks: vector ∪ BM25 candidates, blended score, reranked.
+
+    `max_per_doc` caps passages per document so one long report can't crowd
+    out the rest; questions that count or compare across one document
+    (/ask) raise it.
+    """
     visible = store.visible_doc_ids()
-    key = (query.strip().lower(), k, department, doc_type,
+    key = (query.strip().lower(), k, department, doc_type, max_per_doc,
            embed.index_version(), hash(frozenset(visible)),
            settings.reranker_model)
     with _CACHE_LOCK:
@@ -138,7 +165,8 @@ def retrieve(query: str, k: int = 6, department: str | None = None,
 
     t0 = time.perf_counter()
     timings: dict[str, float] = {}
-    out = _retrieve(query, k, department, doc_type, visible, timings)
+    out = _retrieve(query, k, department, doc_type, visible, timings,
+                    max_per_doc)
     total = time.perf_counter() - t0
     log.info("Search “%s” → %d passage%s from %d doc%s in %.2fs (%s)",
              query[:80], len(out), "" if len(out) == 1 else "s",
@@ -156,7 +184,7 @@ def retrieve(query: str, k: int = 6, department: str | None = None,
 
 def _retrieve(query: str, k: int, department: str | None,
               doc_type: str | None, visible: set[str],
-              timings: dict[str, float]) -> list[dict]:
+              timings: dict[str, float], max_per_doc: int = 2) -> list[dict]:
     t = time.perf_counter()
     # A reranker fixes ordering, so give it a wide pool to order.
     pool = min(k * 5, 50) if settings.reranker_model else min(k * 3, 20)
@@ -205,11 +233,12 @@ def _retrieve(query: str, k: int, department: str | None,
         hits.sort(key=lambda h: h["score"], reverse=True)
         timings["rerank"] = time.perf_counter() - t
 
-    # At most 2 chunks per document, so one long doc can't crowd out the rest.
+    # At most max_per_doc chunks a document, so one long doc can't crowd out
+    # the rest.
     out, per_doc = [], {}
     for h in hits:
         d = h["metadata"].get("doc_id", "?")
-        if per_doc.get(d, 0) >= 2:
+        if per_doc.get(d, 0) >= max_per_doc:
             continue
         per_doc[d] = per_doc.get(d, 0) + 1
         out.append(h)

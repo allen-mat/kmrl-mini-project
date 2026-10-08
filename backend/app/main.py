@@ -70,6 +70,9 @@ async def lifespan(app):
         log.warning("%d upload(s) were interrupted by the last shutdown — "
                     "marked failed; upload them again", stale)
     tasks = [asyncio.create_task(_warm_models())]
+    if settings.memory_watchdog:
+        from app import memory
+        await asyncio.to_thread(memory.start)
     if settings.watch_inbox:
         from app.watcher import watch_inbox
         tasks.append(asyncio.create_task(watch_inbox()))
@@ -143,6 +146,11 @@ def _model_name() -> str:
 @app.get("/health")
 def health():
     """Report whether the configured LLM backend is reachable."""
+    from app import memory
+
+    snap = memory.snapshot()
     return {"status": "ok", "llm_reachable": system.llm_reachable(),
             "model": _model_name(), "backend": settings.llm_backend,
-            "busy": activity_routes.process.WORK_LOCK.locked()}
+            "busy": activity_routes.process.WORK_LOCK.locked(),
+            "memory": {k: snap[k] for k in ("pressure", "swapping", "tight",
+                                            "ram_available_mb")}}

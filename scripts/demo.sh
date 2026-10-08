@@ -28,6 +28,9 @@ ollama list | grep -q qwen2.5:7b-instruct || {
   echo "   model missing — run: ollama pull qwen2.5:7b-instruct"; exit 1; }
 echo "   ok: qwen2.5:7b-instruct via Ollama"
 
+echo "== Memory preflight =="
+"$PY" backend/scripts/preflight.py --model "qwen2.5:7b-instruct" --port 8000 || true
+
 echo "== 2/4 Backend (port 8000, inbox watcher on) =="
 pkill -f "$BACKEND_PATTERN" 2>/dev/null || true
 for i in $(seq 1 20); do
@@ -40,7 +43,7 @@ if pgrep -f "$BACKEND_PATTERN" >/dev/null 2>&1; then
   echo "   previous backend process is still shutting down"
   exit 1
 fi
-nohup backend/.venv/bin/uvicorn --app-dir backend app.main:app --port 8000 \
+nohup backend/.venv/bin/uvicorn --app-dir backend app.main:app --port 8000 --timeout-graceful-shutdown 3 \
     > data/backend.log 2>&1 &
 BACKEND_PID=$!
 backend_ready=0

@@ -22,7 +22,7 @@ def load_local_model(cls, name: str):
     "client has been closed".
     """
     try:
-        return cls(name)
+        return cls(name, device=settings.model_device or None)
     except OSError as e:
         if not settings.offline:
             raise

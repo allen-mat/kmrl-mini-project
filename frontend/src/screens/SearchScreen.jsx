@@ -2,24 +2,27 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Badge, ErrorBox, Meter, Mono, PageHeader, Spinner } from "./ui";
 
-const RECENT_KEY = "kmrl.recentSearches";
+// Per user: on a shared office machine one person's searches must not show
+// up as suggestions for the next.
+const recentKey = (user) => `kmrl.recentSearches.${user?.username || "anon"}`;
 
-function loadRecent() {
+function loadRecent(user) {
   try {
-    return JSON.parse(localStorage.getItem(RECENT_KEY)) || [];
+    return JSON.parse(localStorage.getItem(recentKey(user))) || [];
   } catch {
     return [];
   }
 }
 
-export default function SearchScreen() {
+export default function SearchScreen({ user }) {
   const [query, setQuery] = useState("");
   const [dept, setDept] = useState("");
   const [taxonomy, setTaxonomy] = useState(null);
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [recent, setRecent] = useState(loadRecent);
+  const [recent, setRecent] = useState(() => loadRecent(user));
+  const [showWeak, setShowWeak] = useState(false);
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -44,9 +47,14 @@ export default function SearchScreen() {
     try {
       const res = await api.search(q, { department: dept || undefined });
       setResults(res);
+      setShowWeak(false);
       const next = [q, ...recent.filter((r) => r !== q)].slice(0, 6);
       setRecent(next);
-      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      try {
+        localStorage.setItem(recentKey(user), JSON.stringify(next));
+      } catch {
+        /* private window: recent searches just aren't kept */
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -175,7 +183,24 @@ export default function SearchScreen() {
             </div>
           )}
 
-          {results.results.length > 0 && (
+          {results.weak_only && !showWeak && (
+            <div className="panel px-6 py-10 text-center">
+              <p className="text-ink/70">No document in the archive is a close match for that.</p>
+              <p className="mt-1 text-sm text-ink/45">
+                Try other wording, clear the department filter, or upload the
+                documents first.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowWeak(true)}
+                className="mt-4 text-sm text-ink/50 hover:text-brand"
+              >
+                Show the closest {results.results.length} anyway
+              </button>
+            </div>
+          )}
+
+          {results.results.length > 0 && (!results.weak_only || showWeak) && (
             <ol className="panel divide-y divide-line">
               {results.results.map((doc) => (
                 <li key={doc.doc_id} className="px-5 py-5 sm:px-6">
@@ -185,10 +210,13 @@ export default function SearchScreen() {
                         <h3 className="truncate text-[16px] font-medium text-ink">
                           {doc.filename}
                         </h3>
-                        {doc === top && (
+                        {doc === top && !doc.weak && (
                           <span className="text-xs font-medium text-accent">
                             Best match
                           </span>
+                        )}
+                        {doc.weak && (
+                          <span className="text-xs text-ink/40">Weak match</span>
                         )}
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">

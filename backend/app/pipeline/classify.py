@@ -12,7 +12,7 @@ import json
 import re
 
 from app.config import settings
-from app.pipeline.llm import chat_json
+from app.pipeline.llm import chat_json_scored
 
 _SYSTEM = (
     "You are a document classifier for Kochi Metro Rail Limited (KMRL). "
@@ -92,6 +92,43 @@ def _validate(result: dict) -> str | None:
     return "; ".join(problems) or None
 
 
+_MONTHS = ["january", "february", "march", "april", "may", "june", "july",
+           "august", "september", "october", "november", "december"]
+
+
+def _norm_dates(text: str) -> str:
+    t = text.lower()
+    t = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", t)        # 2nd -> 2
+    t = re.sub(r"(\d)([a-z])", r"\1 \2", t)              # OCR: 02october
+    t = re.sub(r"([a-z])(\d)", r"\1 \2", t)
+    return re.sub(r"[\s,]+", " ", t)
+
+
+def date_in_text(iso: str, text: str) -> bool:
+    """Whether the document actually states this date, in any common form."""
+    m = _DATE_RE.match(iso or "")
+    if not m:
+        return False
+    y, mo, d = (int(x) for x in iso.split("-"))
+    if not 1 <= mo <= 12:
+        return False
+    full, short = _MONTHS[mo - 1], _MONTHS[mo - 1][:3]
+    t = _norm_dates(text)
+    forms = [iso]
+    for dd in {f"{d}", f"{d:02d}"}:
+        for mm in {f"{mo}", f"{mo:02d}"}:
+            for yy in (f"{y}", f"{y % 100:02d}"):
+                forms += [f"{dd}/{mm}/{yy}", f"{dd}-{mm}-{yy}",
+                          f"{dd}.{mm}.{yy}"]
+        forms += [f"{dd} {full} {y}", f"{dd} {short} {y}",
+                  f"{full} {dd} {y}", f"{short} {dd} {y}",
+                  f"{dd} {short}. {y}"]
+        if str(y) in t:     # "from 14 October to 16 October 2026"
+            forms += [f"{dd} {full}", f"{full} {dd}"]
+    return any(re.search(r"(?<!\d)" + re.escape(f) + r"(?!\d)", t)
+               for f in forms)
+
+
 def sees_whole_document(markdown: str) -> bool:
     """True when the classifier's excerpt is the entire document."""
     return len(markdown) <= _HEAD_CHARS + _TAIL_CHARS
@@ -112,17 +149,23 @@ def classify(markdown: str, trace: dict | None = None) -> dict:
     for _attempt in range(2):
         prompt = _build_prompt(markdown, correction)
         try:
-            result = chat_json(prompt, system=_SYSTEM, schema=_schema())
+            result, scores = chat_json_scored(prompt, _SYSTEM, _schema())
         except Exception as e:  # LLM down / unparseable — try once more
             correction = f"unparseable response ({e})"
             result = {}
             continue
         error = _validate(result)
         if error is None:
+            # The trace keeps the model's exact reply (prompt-cache match);
+            # the confidence and date fixes below apply to the result only.
             if trace is not None:
                 trace["messages"] = [{"role": "system", "content": _SYSTEM},
                                      {"role": "user", "content": prompt}]
                 trace["reply"] = json.dumps(result, ensure_ascii=False)
+            if scores:
+                result = {**result, "confidence": round(
+                    scores.get("department", 1.0)
+                    * scores.get("doc_type", 1.0), 2)}
             break
         correction = error
     else:
@@ -138,6 +181,11 @@ def classify(markdown: str, trace: dict | None = None) -> dict:
         date = result.get("date")
         if not (isinstance(date, str) and _DATE_RE.match(date)):
             result["date"] = None
+
+    if result.get("date") and not date_in_text(result["date"], markdown):
+        # the model filled the slot with a date the document never states
+        # (an XLSX with no date at all came back "2026-11-18")
+        result["date"] = None
 
     # Defensive normalization so downstream (naming/sorting) is always safe.
     result.setdefault("department", "Administration")

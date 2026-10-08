@@ -149,3 +149,96 @@ export function Spinner({ label }) {
     </div>
   );
 }
+
+// Inline Markdown: **bold**, *italic*, `code`, and [n] citation markers.
+function inline(text, keyBase) {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|`[^`]+`|\[\d+\])/g);
+  return parts.map((p, i) => {
+    const key = `${keyBase}-${i}`;
+    if (/^\*\*[^*]+\*\*$/.test(p)) return <strong key={key} className="font-semibold text-ink">{p.slice(2, -2)}</strong>;
+    if (/^\*[^*]+\*$/.test(p)) return <em key={key}>{p.slice(1, -1)}</em>;
+    if (/^`[^`]+`$/.test(p)) return <code key={key} className="font-mono text-[0.9em]">{p.slice(1, -1)}</code>;
+    const cite = p.match(/^\[(\d+)\]$/);
+    if (cite)
+      return (
+        <sup
+          key={key}
+          className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-brand/15 px-1 text-[10px] font-semibold text-brand"
+        >
+          {cite[1]}
+        </sup>
+      );
+    return p;
+  });
+}
+
+// The model writes Markdown (drafts, answers). Render the small subset it
+// uses — headings, bullet and numbered lists, paragraphs, inline emphasis —
+// as elements, so staff see a formatted draft instead of ** and ## marks.
+export function Markdown({ text, className = "" }) {
+  const blocks = [];
+  let list = null;
+  const flush = () => {
+    if (list) blocks.push(list);
+    list = null;
+  };
+  (text || "").split("\n").forEach((raw) => {
+    const line = raw.trimEnd();
+    const h = line.match(/^\s*(#{1,4})\s+(.*)$/);
+    const ul = line.match(/^\s*[-*•]\s+(.*)$/);
+    const ol = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
+    if (h) {
+      flush();
+      blocks.push({ type: "h", level: h[1].length, text: h[2].replace(/\*\*/g, "") });
+    } else if (ul || ol) {
+      const type = ul ? "ul" : "ol";
+      if (!list || list.type !== type) {
+        flush();
+        list = { type, items: [], start: ol ? Number(ol[1]) : 1 };
+      }
+      list.items.push(ul ? ul[1] : ol[2]);
+    } else if (!line.trim()) {
+      flush();
+    } else if (list && /^\s{2,}/.test(raw)) {
+      list.items[list.items.length - 1] += " " + line.trim();
+    } else {
+      flush();
+      const last = blocks[blocks.length - 1];
+      if (last && last.type === "p" && !last.closed) last.text += "\n" + line;
+      else blocks.push({ type: "p", text: line });
+    }
+    if (!line.trim() && blocks.length) blocks[blocks.length - 1].closed = true;
+  });
+  flush();
+  return (
+    <div className={`space-y-3 ${className}`}>
+      {blocks.map((b, i) => {
+        if (b.type === "h")
+          return (
+            <p key={i} className={`font-semibold text-ink ${b.level <= 2 ? "pt-1" : ""}`}>
+              {inline(b.text, i)}
+            </p>
+          );
+        if (b.type === "ul" || b.type === "ol") {
+          const Tag = b.type;
+          return (
+            <Tag
+              key={i}
+              start={b.type === "ol" ? b.start : undefined}
+              className={`space-y-1 pl-5 ${b.type === "ul" ? "list-disc" : "list-decimal"}`}
+            >
+              {b.items.map((it, j) => (
+                <li key={j}>{inline(it, `${i}-${j}`)}</li>
+              ))}
+            </Tag>
+          );
+        }
+        return (
+          <p key={i} className="whitespace-pre-wrap">
+            {inline(b.text, i)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}

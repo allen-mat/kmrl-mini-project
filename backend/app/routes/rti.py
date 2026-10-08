@@ -11,8 +11,9 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from app import auth, store
-from app.pipeline import rank
-from app.pipeline.llm import chat
+from app.pipeline import process, rank
+from app.pipeline.llm import chat, strip_fences
+from app.routes.ask import effect_notes, today
 
 router = APIRouter(prefix="/rti", tags=["rti"])
 
@@ -21,10 +22,28 @@ _SYSTEM = (
     "Act 2005. Using ONLY the numbered context passages, draft a formal, "
     "point-wise response to the citizen's request. Structure: (1) restate "
     "each part of the request, (2) provide the information found, citing "
-    "passages as [n], (3) where the archive holds nothing relevant, state "
-    "that the information is not available in the searched records. Formal "
-    "register, no invented facts, no legal advice."
+    "passages by number as [1], [2], (3) where the archive holds nothing "
+    "relevant, state that the information is not available in the "
+    "searched records. Formal register, no invented facts, no legal advice."
 )
+
+
+def _system() -> str:
+    """The RTI system prompt with today's date and what it means.
+
+    A general instruction to "use today's date" was not enough: the draft
+    still called a 45-day rule effective 1 November the current position on
+    8 October. A worked example (deliberately not from the archive) fixes it.
+    """
+    return (_SYSTEM + f" Today is {today()}. An RTI reply states the "
+            "position as of today: when a passage changes something with "
+            "effect from a later date, the current position is the one "
+            "before the change, and the change is reported with its "
+            "effective date. Example: on 10 February, an order saying 'the "
+            "fee shall be Rs. 20 instead of the present Rs. 15 with effect "
+            "from 1 March' means the current fee is Rs. 15, rising to Rs. 20 "
+            "from 1 March. A change whose date has already passed is the "
+            "current position.")
 
 
 class RTIRequest(BaseModel):
@@ -34,6 +53,11 @@ class RTIRequest(BaseModel):
 
 @router.post("/draft")
 def draft_response(req: RTIRequest, user: dict = auth.Officer):
+    with process.interactive():          # background summaries step aside
+        return _draft(req, user)
+
+
+def _draft(req: RTIRequest, user: dict) -> dict:
     hits = rank.retrieve(req.request_text, k=req.k)
     sources, doc_no, blocks = [], {}, []
     for hit in hits:
@@ -47,14 +71,18 @@ def draft_response(req: RTIRequest, user: dict = auth.Officer):
                             rec.get("filename"),
                             "department": meta.get("department"),
                             "doc_type": meta.get("doc_type")})
-        blocks.append(f"[{doc_no[d_id]}] {hit['text']}")
+        note = effect_notes(hit["text"])
+        blocks.append(f"[{doc_no[d_id]}] {hit['text']}"
+                      + (f"\n(Date check: {note})" if note else ""))
 
     if not blocks:
         return {"draft": None, "sources": [],
                 "note": "no relevant records found in the archive"}
 
     draft = chat("Context passages:\n\n" + "\n\n".join(blocks) +
-                 f"\n\nRTI request:\n{req.request_text}\n\nDraft response:",
-                 system=_SYSTEM, temperature=0.1)
+                 f"\n\nToday's date: {today()}\n\nRTI request:\n"
+                 f"{req.request_text}\n\nDraft response:",
+                 system=_system(), temperature=0.1)
+    draft = strip_fences(draft)
     auth.audit(user["username"], "rti_draft", req.request_text[:120])
     return {"draft": draft, "sources": sources}

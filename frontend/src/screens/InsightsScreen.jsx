@@ -77,17 +77,27 @@ function Timeline({ data }) {
 
 function ActionsFeed() {
   const [actions, setActions] = useState(null);
+  const [upcoming, setUpcoming] = useState(0);
   useEffect(() => {
-    api.actions().then((r) => setActions(r.actions)).catch(() => setActions([]));
+    api
+      .actions()
+      .then((r) => {
+        setActions(r.actions);
+        setUpcoming(r.upcoming ?? r.actions.length);
+      })
+      .catch(() => setActions([]));
   }, []);
   if (!actions?.length) return null;
+  const passed = actions.filter((a) => a.passed).length;
   return (
     <section className="mb-6 rounded-[14px] border border-accent/25 bg-accent/[0.04]">
       <div className="flex items-baseline justify-between gap-4 border-b border-accent/15 px-5 py-4 sm:px-6">
         <h3 className="text-[15px] font-semibold text-accent">
           Deadlines found in documents
         </h3>
-        <span className="text-[13px] text-ink/45">{actions.length} in total</span>
+        <span className="text-[13px] text-ink/45">
+          {upcoming} coming up{passed ? ` · ${passed} already passed` : ""}
+        </span>
       </div>
       <ul className="divide-y divide-line">
         {actions.slice(0, 8).map((a, i) => (
@@ -95,8 +105,13 @@ function ActionsFeed() {
             key={i}
             className="grid gap-1 px-5 py-3 text-sm sm:grid-cols-[7rem_1fr_auto] sm:gap-4 sm:px-6"
           >
-            <span className="tabular-nums text-accent">{a.date || "No date"}</span>
-            <span className="min-w-0 text-ink/80">{a.what}</span>
+            <span className={`tabular-nums ${a.passed ? "text-ink/40" : "text-accent"}`}>
+              {a.date || "No date"}
+            </span>
+            <span className={`min-w-0 ${a.passed ? "text-ink/45" : "text-ink/80"}`}>
+              {a.what}
+              {a.passed && <span className="ml-2 text-xs text-ink/40">passed</span>}
+            </span>
             <span className="truncate text-xs text-ink/40 sm:max-w-[14rem] sm:text-right">
               {a.filename}
             </span>

@@ -38,6 +38,7 @@ from pathlib import Path
 
 from app import activity, store
 from app.pipeline import cad, classify, convert, embed, extract, summarize
+from app.pipeline.llm import Preempted, preemptible
 
 log = activity.get_logger("pipeline")
 
@@ -106,9 +107,10 @@ def _ensure_worker() -> None:
             _WORKER.start()
 
 
-# People waiting on the model right now (an Ask being answered). Pending
-# summaries hold off while this is non-zero, so a question asked during a
-# big upload waits for at most the one call already running, not the queue.
+# People waiting on the model right now (an Ask, RTI or noting draft). While
+# this is non-zero the worker starts no new task, and a summary already
+# running is abandoned and redone later (llm.preemptible), so a question
+# asked during a big upload waits at most for one short labelling call.
 _INTERACTIVE = 0
 _INTERACTIVE_LOCK = threading.Lock()
 
@@ -130,16 +132,27 @@ class interactive:
 def _work() -> None:
     while True:
         prio, seq, fn, fut = _QUEUE.get()
-        if prio == _PHASE2 and _INTERACTIVE > 0:
-            # back in line (same place) so classifications can still run
+        if _INTERACTIVE > 0:
+            # someone is waiting on the model: start nothing new until they
+            # are answered (the document is already searchable), then resume
+            # in the same order
             _QUEUE.put((prio, seq, fn, fut))
             time.sleep(0.2)
             continue
-        if not fut.set_running_or_notify_cancel():
+        if not fut.running() and not fut.set_running_or_notify_cancel():
             continue
         try:
             with WORK_LOCK:
-                fut.set_result(fn())
+                if prio == _PHASE2:
+                    # someone asked a question: drop this summary mid-way
+                    # and redo it once they have their answer
+                    with preemptible(lambda: _INTERACTIVE > 0):
+                        result = fn()
+                else:
+                    result = fn()
+            fut.set_result(result)
+        except Preempted:
+            _QUEUE.put((prio, seq, fn, fut))        # same place in line
         except BaseException as e:          # noqa: BLE001 — hand it back
             fut.set_exception(e)
 
@@ -321,6 +334,34 @@ def _phase1(path: Path, doc_id: str, markdown: str, n: int,
     return classification, summary_fut
 
 
+def _correct_date(doc_id: str, markdown: str, entities: dict | None) -> None:
+    """Fix the document date with what the summary pass learned.
+
+    The classifier fills one `date` slot and often picks the most prominent
+    date — on a report that is its deadline ("by 31 December 2026"). The
+    summary pass reads for the issue date separately. Prefer that when the
+    text really states it; else drop a date that is only a deadline.
+    """
+    entities = entities or {}
+    doc = store.get_document(doc_id) or {}
+    current = doc.get("date")
+    issued = entities.get("issued_on")
+    deadlines = {d.get("date") for d in entities.get("deadlines") or []}
+    if issued and classify.date_in_text(issued, markdown):
+        new = issued
+    elif current and current in deadlines:
+        new = None
+    else:
+        return
+    if new == current:
+        return
+    store.set_date(doc_id, new)
+    embed.update_doc_metadata(doc_id, {"date": new or ""})
+    log.info("Document date set to %s (was %s, which is %s)", new or "none",
+             current or "none",
+             "a deadline" if current in deadlines else "not its issue date")
+
+
 def _phase2(path: Path, doc_id: str, markdown: str, trace: dict) -> dict:
     """Summary + key points + entities, written onto the ready record.
 
@@ -332,6 +373,7 @@ def _phase2(path: Path, doc_id: str, markdown: str, trace: dict) -> dict:
             summary, entities = summarize.summarize_and_extract(
                 markdown, followup=trace, doc_id=doc_id)
             store.update_enrichment(doc_id, summary, entities)
+            _correct_date(doc_id, markdown, entities)
             n_dl = len((entities or {}).get("deadlines") or [])
             n_ref = len((entities or {}).get("reference_numbers") or [])
             st["note"] = f"{len(summary.get('key_points') or [])} key points"
