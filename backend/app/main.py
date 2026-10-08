@@ -8,7 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app import activity, auth, store
 from app.routes import (activity as activity_routes, ask, auth_routes,
-                        documents, organize, rti, search, system, upload)
+                        calendar as calendar_routes, documents, organize, rti,
+                        search, system, upload)
 
 log = activity.get_logger("system")
 
@@ -124,6 +125,8 @@ app.include_router(documents.router, dependencies=[auth.Viewer])
 app.include_router(organize.router, dependencies=[auth.Officer])
 app.include_router(rti.router, dependencies=[auth.Officer])
 app.include_router(system.router, dependencies=[auth.Viewer])
+app.include_router(calendar_routes.router, dependencies=[auth.Viewer])
+app.include_router(calendar_routes.public)       # checks its own feed key
 
 
 @app.get("/")

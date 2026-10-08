@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Badge, Mono, Markdown, DownloadButton } from "./ui";
+import { AddToCalendar } from "./calendar";
+import { Badge, Mono, Markdown, DownloadButton, DocLink } from "./ui";
 
 function LabelEditor({ doc, onSaved }) {
   const [taxonomy, setTaxonomy] = useState(null);
@@ -115,7 +116,7 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
   return (
     <div>
       <button onClick={onBack} className="link mb-6 text-sm">
-        ← All documents
+        ← Back
       </button>
 
       <header className="mb-8 border-b border-line pb-7">
@@ -141,7 +142,9 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
                 {(doc.confidence * 100).toFixed(0)}% confident
               </span>
             )}
-            <span>{doc.chunks} passages indexed</span>
+            <span>
+              {doc.chunks} passage{doc.chunks === 1 ? "" : "s"} indexed
+            </span>
           </span>
         </div>
         <div className="mt-5 flex flex-wrap gap-2">
@@ -244,6 +247,20 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
                       {d.date || "No date given"}
                     </div>
                     <div className="mt-0.5 text-ink/70">{d.what}</div>
+                    {/^\d{4}-\d{2}-\d{2}/.test(d.date || "") && (
+                      <div className="mt-1">
+                        <AddToCalendar
+                          deadline={{
+                            doc_id: doc.doc_id,
+                            n: i,
+                            date: d.date.slice(0, 10),
+                            what: d.what,
+                            filename: doc.filename,
+                            department: doc.department,
+                          }}
+                        />
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -277,7 +294,7 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
                 {refs.cites.map((r) => (
                   <li key={"c" + r.doc_id}>
                     <div className="text-xs text-ink/40">Cites</div>
-                    <div className="text-ink/80">{r.filename}</div>
+                    <DocLink id={r.doc_id} className="text-ink/80">{r.filename}</DocLink>
                     {r.via?.length > 0 && (
                       <div className="font-mono text-[11px] text-ink/40">
                         {r.via.join(", ")}
@@ -288,7 +305,7 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
                 {refs.cited_by.map((r) => (
                   <li key={"b" + r.doc_id}>
                     <div className="text-xs text-ink/40">Cited by</div>
-                    <div className="text-ink/80">{r.filename}</div>
+                    <DocLink id={r.doc_id} className="text-ink/80">{r.filename}</DocLink>
                     {r.via?.length > 0 && (
                       <div className="font-mono text-[11px] text-ink/40">
                         {r.via.join(", ")}
@@ -305,9 +322,9 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
               <ul className="space-y-2.5 text-sm">
                 {similar.map((s) => (
                   <li key={s.doc_id} className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 truncate text-ink/80" title={s.filename}>
-                      {s.filename}
-                    </span>
+                    <DocLink id={s.doc_id} className="min-w-0 truncate text-ink/80">
+                      <span title={s.filename}>{s.filename}</span>
+                    </DocLink>
                     <span className="shrink-0 text-xs tabular-nums text-ink/40">
                       {(s.score * 100).toFixed(0)}%
                     </span>

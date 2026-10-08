@@ -271,3 +271,18 @@ export function DownloadButton({ path, filename, title, children }) {
     </button>
   );
 }
+
+// A document's name, linking to its record (#documents/<id>). Every place a
+// file is named — search results, Ask sources, deadlines, related documents —
+// opens it, and the browser's back button returns.
+export function DocLink({ id, children, className = "" }) {
+  if (!id) return <span className={className}>{children}</span>;
+  return (
+    <a
+      href={`#documents/${encodeURIComponent(id)}`}
+      className={`underline-offset-2 hover:text-brand hover:underline focus-visible:text-brand focus-visible:underline focus-visible:outline-none ${className}`}
+    >
+      {children}
+    </a>
+  );
+}

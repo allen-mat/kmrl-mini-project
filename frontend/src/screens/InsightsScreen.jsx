@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { ErrorBox, PageHeader, SectionCard, Spinner, StatStrip, DownloadButton } from "./ui";
+import { AddToCalendar, CalendarMenu } from "./calendar";
+import { ErrorBox, PageHeader, SectionCard, Spinner, StatStrip, DownloadButton, DocLink } from "./ui";
 
 // Horizontal bar list: one series in jade, sorted by value, each bar
 // direct-labeled with name + count so the chart doubles as its own table.
@@ -75,53 +76,91 @@ function Timeline({ data }) {
   );
 }
 
+// "in 12 days", "tomorrow", "today" — counted on the calendar digits, so no
+// timezone can move a deadline by a day.
+function whenLabel(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((Date.UTC(y, m - 1, d) - today) / 86400000);
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days > 1) return `in ${days} days`;
+  if (days === -1) return "yesterday";
+  return `${-days} days ago`;
+}
+
+function DeadlineRow({ a }) {
+  return (
+    <li className="grid gap-1 px-5 py-3 text-sm sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:items-baseline sm:gap-4 sm:px-6">
+      <span className={`tabular-nums ${a.passed ? "text-ink/40" : "text-accent"}`}>
+        {a.date || "No date"}
+        {a.date && (
+          <span className="block text-xs text-ink/40">{whenLabel(a.date)}</span>
+        )}
+      </span>
+      <span className="min-w-0">
+        <span className={a.passed ? "text-ink/45" : "text-ink/85"}>{a.what}</span>
+        <span className="mt-0.5 block truncate text-xs text-ink/40">
+          <DocLink id={a.doc_id}>{a.filename}</DocLink>
+        </span>
+      </span>
+      <span className="sm:text-right">
+        {!a.passed && a.date && <AddToCalendar deadline={a} align="right" />}
+      </span>
+    </li>
+  );
+}
+
 function ActionsFeed() {
   const [actions, setActions] = useState(null);
-  const [upcoming, setUpcoming] = useState(0);
+  const [showPast, setShowPast] = useState(false);
   useEffect(() => {
     api
       .actions()
-      .then((r) => {
-        setActions(r.actions);
-        setUpcoming(r.upcoming ?? r.actions.length);
-      })
+      .then((r) => setActions(r.actions))
       .catch(() => setActions([]));
   }, []);
   if (!actions?.length) return null;
-  const passed = actions.filter((a) => a.passed).length;
+  const current = actions.filter((a) => !a.passed);
+  const past = actions.filter((a) => a.passed);
+  const dated = current.filter((a) => a.date).length;
   return (
     <section className="mb-6 rounded-[14px] border border-accent/25 bg-accent/[0.04]">
-      <div className="flex items-baseline justify-between gap-4 border-b border-accent/15 px-5 py-4 sm:px-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-accent/15 px-5 py-4 sm:px-6">
         <h3 className="text-[15px] font-semibold text-accent">
           Deadlines found in documents
         </h3>
         <span className="text-[13px] text-ink/45">
-          {upcoming} coming up{passed ? ` · ${passed} already passed` : ""}
+          {dated} coming up{past.length ? ` · ${past.length} already passed` : ""}
         </span>
       </div>
+      {current.length === 0 && (
+        <p className="px-5 py-4 text-sm text-ink/50 sm:px-6">Nothing coming up.</p>
+      )}
       <ul className="divide-y divide-line">
-        {actions.slice(0, 8).map((a, i) => (
-          <li
-            key={i}
-            className="grid gap-1 px-5 py-3 text-sm sm:grid-cols-[7rem_1fr_auto] sm:gap-4 sm:px-6"
-          >
-            <span className={`tabular-nums ${a.passed ? "text-ink/40" : "text-accent"}`}>
-              {a.date || "No date"}
-            </span>
-            <span className={`min-w-0 ${a.passed ? "text-ink/45" : "text-ink/80"}`}>
-              {a.what}
-              {a.passed && <span className="ml-2 text-xs text-ink/40">passed</span>}
-            </span>
-            <span className="truncate text-xs text-ink/40 sm:max-w-[14rem] sm:text-right">
-              {a.filename}
-            </span>
-          </li>
+        {current.map((a) => (
+          <DeadlineRow key={`${a.doc_id}-${a.n}`} a={a} />
         ))}
       </ul>
-      {actions.length > 8 && (
-        <div className="border-t border-line px-5 py-3 text-xs text-ink/45 sm:px-6">
-          {actions.length - 8} more in the calendar export
-        </div>
+      {past.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={showPast}
+            onClick={() => setShowPast((v) => !v)}
+            className="w-full border-t border-line px-5 py-3 text-left text-xs text-ink/50 hover:text-ink sm:px-6"
+          >
+            {showPast ? "Hide" : "Show"} {past.length} past deadline{past.length === 1 ? "" : "s"}
+          </button>
+          {showPast && (
+            <ul className="divide-y divide-line border-t border-line">
+              {past.map((a) => (
+                <DeadlineRow key={`${a.doc_id}-${a.n}`} a={a} />
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </section>
   );
@@ -144,13 +183,7 @@ export default function InsightsScreen() {
         title="Insights"
         actions={
           <>
-            <DownloadButton
-              path="/documents/actions.ics"
-              filename="kmrl_deadlines.ics"
-              title="Import extracted deadlines into Outlook or Google Calendar"
-            >
-              Deadlines (.ics)
-            </DownloadButton>
+            <CalendarMenu />
             <DownloadButton
               path="/documents/digest.md"
               filename="kmrl_digest.md"

@@ -148,6 +148,13 @@ export default function SystemScreen({ user }) {
                   )}
                 </>
               )}
+              {info.calendar_google != null && (
+                <Row label="Google Calendar button">
+                  {info.calendar_google
+                    ? "On: sends a deadline's title when clicked"
+                    : "Off"}
+                </Row>
+              )}
               <Row label="Where it runs">
                 {info.local_only === false ? (
                   <span className="text-accent">Uses a remote model server</span>

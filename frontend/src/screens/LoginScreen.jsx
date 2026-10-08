@@ -39,17 +39,18 @@ export default function LoginScreen({ onLogin }) {
 
   return (
     <div className="min-h-screen bg-paper font-sans text-ink lg:grid lg:grid-cols-[1.15fr_1fr]">
-      <section className="flex flex-col justify-between border-b border-line px-6 py-10 sm:px-12 lg:border-b-0 lg:border-r lg:px-16 lg:py-14">
+      {/* on phones: name and one line, then straight to the sign-in form */}
+      <section className="flex flex-col justify-between border-b border-line px-6 pt-8 pb-6 sm:px-12 sm:py-10 lg:border-b-0 lg:border-r lg:px-16 lg:py-14">
         <div className="text-sm text-ink/50">Kochi Metro Rail Limited</div>
 
-        <div className="my-12 lg:my-0">
-          <h1 className="display text-[64px] text-ink sm:text-[88px]">Docket</h1>
-          <p className="mt-5 max-w-md text-lg leading-relaxed text-ink/62">
+        <div className="mt-6 sm:my-12 lg:my-0">
+          <h1 className="display text-[52px] text-ink sm:text-[88px]">Docket</h1>
+          <p className="mt-3 max-w-md text-base leading-relaxed text-ink/62 sm:mt-5 sm:text-lg">
             The document archive, searchable by meaning and answerable in plain
             language. Everything runs on this machine.
           </p>
 
-          <ol className="relative mt-12 max-w-md space-y-6">
+          <ol className="relative mt-12 hidden max-w-md space-y-6 sm:block">
             <span
               aria-hidden="true"
               className="absolute top-2 bottom-2 left-[7px] w-[2px] rounded bg-brand/25"
@@ -69,12 +70,12 @@ export default function LoginScreen({ onLogin }) {
           </ol>
         </div>
 
-        <div className="text-xs text-ink/35">
+        <div className="hidden text-xs text-ink/35 sm:block">
           RSET CSBS mini project, in association with KMRL
         </div>
       </section>
 
-      <section className="flex items-center px-6 py-12 sm:px-12 lg:px-16">
+      <section className="flex items-center px-6 py-8 sm:px-12 sm:py-12 lg:px-16">
         <div className="w-full max-w-sm">
           <h2 className="display text-[34px]">Sign in</h2>
           <p className="mt-2 text-sm text-ink/55">

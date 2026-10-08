@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, askStream } from "../api";
-import { Badge, ErrorBox, Markdown, PageHeader } from "./ui";
+import { Badge, ErrorBox, Markdown, PageHeader, DocLink } from "./ui";
 
 // The answer as Markdown, with the [n] citations as jade markers.
 function AnswerText({ text }) {
@@ -30,7 +30,9 @@ function Sources({ sources }) {
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-ink">{s.filename}</span>
+                  <DocLink id={s.doc_id} className="font-medium text-ink">
+                    {s.filename}
+                  </DocLink>
                   {s.department && <Badge>{s.department}</Badge>}
                   {s.doc_type && <Badge tone="plain">{s.doc_type}</Badge>}
                 </div>
@@ -52,7 +54,11 @@ const EXAMPLES = [
   "Summarize recent maintenance findings",
 ];
 
-export default function AskScreen() {
+// The open conversation per user, kept while the page is open, so leaving
+// Ask (to open a cited document, say) and coming back resumes the thread.
+const lastConversation = new Map();
+
+export default function AskScreen({ user }) {
   const [convs, setConvs] = useState([]);
   const [convId, setConvId] = useState(null);
   const [messages, setMessages] = useState([]); // {role, content, sources}
@@ -66,7 +72,15 @@ export default function AskScreen() {
 
   useEffect(() => {
     refreshConvs();
+    const resume = lastConversation.get(user?.username);
+    if (resume) openConversation(resume);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (convId) lastConversation.set(user?.username, convId);
+    else lastConversation.delete(user?.username);
+  }, [convId, user?.username]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -150,13 +164,14 @@ export default function AskScreen() {
 
       {error && <ErrorBox message={error} />}
 
-      <div className="grid gap-8 lg:grid-cols-[13rem_minmax(0,1fr)]">
-        <aside className="self-start lg:sticky lg:top-12">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[13rem_minmax(0,1fr)]">
+        {/* on phones the chat comes first and the history sits below it */}
+        <aside className="order-2 self-start lg:sticky lg:top-12 lg:order-none">
           <button onClick={newChat} className="btn btn-quiet btn-sm w-full">
             New conversation
           </button>
           <div className="label mt-6 mb-2 px-2">History</div>
-          <div className="space-y-0.5 lg:max-h-[30rem] lg:overflow-y-auto">
+          <div className="max-h-56 space-y-0.5 overflow-y-auto lg:max-h-[30rem]">
             {convs.length === 0 && (
               <p className="px-2 text-sm text-ink/40">
                 Past conversations appear here.
@@ -182,7 +197,7 @@ export default function AskScreen() {
                   type="button"
                   onClick={() => removeConversation(c.id)}
                   aria-label={`Delete conversation ${c.title}`}
-                  className="mr-1 rounded px-1.5 text-ink/30 opacity-0 group-hover:opacity-100 hover:text-danger focus:opacity-100"
+                  className="mr-1 rounded px-1.5 py-1 text-ink/30 hover:text-danger focus:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
                 >
                   ×
                 </button>
@@ -191,7 +206,7 @@ export default function AskScreen() {
           </div>
         </aside>
 
-        <div className="flex min-h-[32rem] flex-col">
+        <div className="order-1 flex min-h-[28rem] flex-col lg:order-none lg:min-h-[32rem]">
           <div className="flex-1">
             {messages.length === 0 && (
               <div className="py-6">

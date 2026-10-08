@@ -83,9 +83,13 @@ def _resolve_folder(folder: str | None) -> Path:
 
 def _plan_folder(folder: Path, apply: bool) -> dict:
     entries, errors = [], []
+    # skip hidden files AND anything inside a hidden folder: data/demo_corpus
+    # keeps its generator drafts in .raw/, and a preview ingested all twelve
+    # of them as extra documents
     files = [p for p in folder.rglob("*")
              if p.is_file() and p.name.lower() not in SKIP_NAMES
-             and not p.name.startswith(".")]
+             and not any(part.startswith(".")
+                         for part in p.relative_to(folder).parts)]
 
     mode = "apply" if apply else "dry run"
     log.info("Organize (%s): %d file(s) in %s", mode, len(files), folder)

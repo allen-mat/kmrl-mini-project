@@ -110,6 +110,7 @@ def system_info():
         "loaded_models": _loaded_models(),
         "memory": _memory(),
         "ocr_languages": settings.ocr_languages,
+        "calendar_google": settings.calendar_google,
         "documents": store.stats(),
         "taxonomy": {
             "departments": settings.departments,

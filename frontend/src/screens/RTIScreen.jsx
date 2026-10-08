@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Badge, ErrorBox, PageHeader, Spinner, Markdown } from "./ui";
+import { Badge, ErrorBox, PageHeader, Spinner, Markdown, DocLink } from "./ui";
 
 export default function RTIScreen() {
   const [text, setText] = useState("");
@@ -84,7 +84,9 @@ export default function RTIScreen() {
                         {s.n}
                       </span>
                       <div className="min-w-0">
-                        <div className="break-words text-ink/80">{s.filename}</div>
+                        <div className="break-words text-ink/80">
+                          <DocLink id={s.doc_id}>{s.filename}</DocLink>
+                        </div>
                         <div className="mt-1 flex flex-wrap gap-1">
                           {s.department && <Badge>{s.department}</Badge>}
                           {s.doc_type && <Badge tone="plain">{s.doc_type}</Badge>}

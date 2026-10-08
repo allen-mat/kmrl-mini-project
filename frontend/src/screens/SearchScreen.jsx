@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Badge, ErrorBox, Meter, Mono, PageHeader, Spinner } from "./ui";
+import { Badge, ErrorBox, Meter, Mono, PageHeader, Spinner, DocLink } from "./ui";
 
 // Per user: on a shared office machine one person's searches must not show
 // up as suggestions for the next.
@@ -14,11 +14,16 @@ function loadRecent(user) {
   }
 }
 
+// The last search per user, kept while the page is open, so opening a result
+// and coming back (Back button, or the Search tab) shows the same results.
+const lastSearch = new Map();
+
 export default function SearchScreen({ user }) {
-  const [query, setQuery] = useState("");
-  const [dept, setDept] = useState("");
+  const saved = lastSearch.get(user?.username);
+  const [query, setQuery] = useState(saved?.query ?? "");
+  const [dept, setDept] = useState(saved?.dept ?? "");
   const [taxonomy, setTaxonomy] = useState(null);
-  const [results, setResults] = useState(null);
+  const [results, setResults] = useState(saved?.results ?? null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [recent, setRecent] = useState(() => loadRecent(user));
@@ -47,6 +52,7 @@ export default function SearchScreen({ user }) {
     try {
       const res = await api.search(q, { department: dept || undefined });
       setResults(res);
+      lastSearch.set(user?.username, { query: q, dept, results: res });
       setShowWeak(false);
       const next = [q, ...recent.filter((r) => r !== q)].slice(0, 6);
       setRecent(next);
@@ -155,7 +161,7 @@ export default function SearchScreen({ user }) {
               document{results.results.length === 1 ? "" : "s"}
             </span>
             <span>
-              {results.chunks_searched} passages ranked
+              {results.chunks_searched} passage{results.chunks_searched === 1 ? "" : "s"} ranked
               {results.took_ms != null &&
                 ` in ${
                   results.took_ms < 1000
@@ -208,7 +214,7 @@ export default function SearchScreen({ user }) {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <h3 className="truncate text-[16px] font-medium text-ink">
-                          {doc.filename}
+                          <DocLink id={doc.doc_id}>{doc.filename}</DocLink>
                         </h3>
                         {doc === top && !doc.weak && (
                           <span className="text-xs font-medium text-accent">

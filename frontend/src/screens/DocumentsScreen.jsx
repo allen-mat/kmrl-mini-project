@@ -3,6 +3,13 @@ import { api } from "../api";
 import DocumentDetail from "./DocumentDetail";
 import { Badge, ErrorBox, PageHeader, Spinner, StatStrip, DownloadButton } from "./ui";
 
+// Set once the app has navigated within itself, so "Back" from a document
+// knows there is an in-app page to return to.
+let cameFromApp = false;
+window.addEventListener("hashchange", () => {
+  cameFromApp = true;
+});
+
 export default function DocumentsScreen() {
   const [data, setData] = useState(null);
   const [stats, setStats] = useState(null);
@@ -15,6 +22,7 @@ export default function DocumentsScreen() {
   const [dupes, setDupes] = useState(null);
   const [reviewMode, setReviewMode] = useState(false);
   const [reviewQueue, setReviewQueue] = useState(null);
+  const [filter, setFilter] = useState("");
 
   useEffect(() => {
     api.stats().then(setStats).catch(() => {});
@@ -37,22 +45,48 @@ export default function DocumentsScreen() {
       .finally(() => setLoading(false));
   }, [dept, dtype]);
 
-  async function open(docId) {
-    try {
-      setSelected(await api.document(docId));
-    } catch (e) {
-      setError(e.message);
-    }
+  // The open record follows the URL (#documents/<id>), so links from other
+  // screens open it and the back button closes it.
+  useEffect(() => {
+    const sync = () => {
+      const id = decodeURIComponent(
+        (window.location.hash.match(/^#documents\/(.+)$/) || [])[1] || "",
+      );
+      if (!id) return setSelected(null);
+      api
+        .document(id)
+        .then(setSelected)
+        .catch((e) => setError(e.message));
+    };
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  function open(docId) {
+    window.location.hash = `documents/${encodeURIComponent(docId)}`;
   }
 
-  const docsToShow = reviewMode ? (reviewQueue || []) : (data?.documents || []);
+  const needle = filter.trim().toLowerCase();
+  const docsToShow = (reviewMode ? reviewQueue || [] : data?.documents || []).filter(
+    (d) =>
+      !needle ||
+      [d.filename, d.summary, d.subject, d.department, d.doc_type]
+        .filter(Boolean)
+        .some((v) => v.toLowerCase().includes(needle)),
+  );
 
   if (selected) {
     return (
       <DocumentDetail
+        key={selected.doc_id}
         doc={selected}
         onBack={() => {
-          setSelected(null);
+          // back to wherever the document was opened from (Search, Ask,
+          // Insights…); a document opened from a pasted link has nowhere to
+          // go back to, so it falls back to the list
+          if (window.history.length > 1 && cameFromApp) window.history.back();
+          else window.location.hash = "documents";
           api.reviewQueue().then((r) => setReviewQueue(r.queue)).catch(() => {});
         }}
       />
@@ -146,7 +180,14 @@ export default function DocumentsScreen() {
             </button>
           ))}
         </div>
-        <div className="flex flex-1 gap-2 sm:justify-end">
+        <div className="flex flex-1 flex-wrap gap-2 sm:justify-end">
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            aria-label="Filter by name or summary"
+            placeholder="Filter by name or summary"
+            className="field min-w-0 flex-1 py-2 sm:max-w-xs"
+          />
           <select
             value={dept}
             onChange={(e) => setDept(e.target.value)}
@@ -169,11 +210,12 @@ export default function DocumentsScreen() {
               <option key={t}>{t}</option>
             ))}
           </select>
-          {(dept || dtype) && (
+          {(dept || dtype || filter) && (
             <button
               onClick={() => {
                 setDept("");
                 setDtype("");
+                setFilter("");
               }}
               className="btn btn-quiet btn-sm"
             >
@@ -190,9 +232,11 @@ export default function DocumentsScreen() {
         <div className="panel overflow-hidden">
           {docsToShow.length === 0 && (
             <div className="px-6 py-12 text-center text-sm text-ink/50">
-              {reviewMode
-                ? "Nothing needs review. Every label is either confident or already checked by a person."
-                : "No documents yet. Upload some, or organize a folder to bring its files in."}
+              {needle || dept || dtype
+                ? "No documents match these filters."
+                : reviewMode
+                  ? "Nothing needs review. Every label is either confident or already checked by a person."
+                  : "No documents yet. Upload some, or organize a folder to bring its files in."}
             </div>
           )}
           <ul className="divide-y divide-line">

@@ -179,8 +179,9 @@ def upcoming_actions():
         ).fetchall()
     for r in rows:
         ent = _json.loads(r["entities"] or "{}")
-        for d in ent.get("deadlines", []):
+        for n, d in enumerate(ent.get("deadlines", [])):
             items.append({"doc_id": r["doc_id"], "filename": r["filename"],
+                          "n": n,
                           "department": r["department"],
                           "date": d.get("date"), "what": d.get("what"),
                           "passed": bool(d.get("date"))
@@ -196,36 +197,12 @@ def upcoming_actions():
 
 @router.get("/actions.ics")
 def actions_calendar():
-    """Extracted deadlines as an iCalendar file — import into Outlook or
-    Google Calendar so compliance dates live where staff already look."""
-    import json as _json
-
+    """All deadlines as .ics (kept for old links; see /calendar)."""
+    from app import calendar
     from fastapi.responses import Response
 
-    events = []
-    with store._conn() as c:
-        rows = c.execute(
-            "SELECT doc_id, filename, entities FROM documents "
-            "WHERE entities IS NOT NULL AND "
-            "(status IS NULL OR status = 'ready') AND COALESCE(hidden, 0) = 0"
-        ).fetchall()
-    for r in rows:
-        for d in _json.loads(r["entities"] or "{}").get("deadlines", []):
-            date = (d.get("date") or "").replace("-", "")
-            if len(date) != 8 or not date.isdigit():
-                continue
-            what = (d.get("what") or "").replace("\n", " ")
-            events.append(
-                "BEGIN:VEVENT\r\n"
-                f"UID:{r['doc_id']}-{date}@kmrl-docs\r\n"
-                f"DTSTART;VALUE=DATE:{date}\r\n"
-                f"SUMMARY:{what}\r\n"
-                f"DESCRIPTION:From {r['filename']} (KMRL document archive)\r\n"
-                "END:VEVENT")
-    ics = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
-           "PRODID:-//KMRL Document Intelligence//EN\r\n"
-           + "\r\n".join(events) + "\r\nEND:VCALENDAR\r\n")
-    return Response(content=ics, media_type="text/calendar",
+    return Response(content=calendar.ics(calendar.deadlines()),
+                    media_type="text/calendar; charset=utf-8",
                     headers={"Content-Disposition":
                              'attachment; filename="kmrl_deadlines.ics"'})
 

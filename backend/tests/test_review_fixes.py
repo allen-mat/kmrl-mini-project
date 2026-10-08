@@ -137,3 +137,16 @@ def test_ground_drops_unstated_dates_and_the_issuer():
                                            "All station controllers"]}, md)
     assert got["dates"] == ["2026-09-04"]
     assert got["addressed_to"] == ["All station controllers"]
+
+
+def test_organize_skips_hidden_folders(monkeypatch, tmp_path):
+    from app.routes import organize
+
+    (tmp_path / ".raw").mkdir()
+    (tmp_path / ".raw" / "draft.md").write_text("draft")
+    (tmp_path / "real.txt").write_text("real document")
+    seen = []
+    monkeypatch.setattr(organize, "process_file",
+                        lambda p, **k: seen.append(p.name) or (_ for _ in ()).throw(RuntimeError("stop")))
+    organize._plan_folder(tmp_path, apply=False)
+    assert seen == ["real.txt"]

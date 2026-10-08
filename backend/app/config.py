@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     # turn it on only if a harder task ever justifies the cost.
     llm_think: bool = False
 
+    # Show "Add to Google Calendar" on deadlines. That button opens Google
+    # Calendar in the browser with the deadline's text and source filename
+    # filled in — i.e. it sends that text to Google when a person clicks it.
+    # Nothing is sent otherwise. Turn off where even deadline titles must
+    # stay on the machine; Apple Calendar and .ics files are fully local.
+    calendar_google: bool = True
+
     # Watch memory pressure and swapping; when tight, unload other Ollama
     # models and warn in the Activity log (app/memory.py).
     memory_watchdog: bool = True
@@ -143,6 +150,11 @@ class Settings(BaseSettings):
     doc_types: list[str] = [
         "Report", "Circular", "Invoice", "Drawing", "Manual",
         "Correspondence", "MinutesOfMeeting", "Policy", "Tender",
+        # Public/passenger notices (lift closures, extended timings). Added
+        # 2026-10-08: without it a passenger notice was forced into
+        # Correspondence. Frozen-test-set accuracy with qwen3:8b unchanged
+        # (100% dept / 90.5% type / 90.5% joint, with and without it).
+        "Notice",
     ]
 
 

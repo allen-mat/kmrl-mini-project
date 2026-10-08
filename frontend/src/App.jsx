@@ -71,7 +71,7 @@ const canSee = (tab, user) =>
   !tab.minRole || (user && ROLE_RANK[user.role] >= ROLE_RANK[tab.minRole]);
 
 const initialTab = () => {
-  const h = window.location.hash.replace("#", "");
+  const h = window.location.hash.replace("#", "").split("/")[0];
   return TABS.some((t) => t.id === h) ? h : "search";
 };
 
@@ -87,7 +87,7 @@ function Roundel({ size = 36 }) {
 }
 
 // Sidebar line under the model status: what the pipeline is doing now.
-function PipelineStatus({ onOpen }) {
+function PipelineStatus({ onOpen, inline = false }) {
   const activity = useActivity();
   if (!activity) return null;
   const running =
@@ -96,7 +96,9 @@ function PipelineStatus({ onOpen }) {
   return (
     <button
       onClick={onOpen}
-      className="mt-2 flex w-full items-center gap-2 text-left text-[13px] text-ink/55 hover:text-ink"
+      className={`flex items-center gap-2 text-left text-[13px] text-ink/55 hover:text-ink ${
+        inline ? "min-w-0 max-w-full" : "mt-2 w-full"
+      }`}
     >
       <span
         className="live-dot shrink-0"
@@ -154,6 +156,13 @@ export default function App() {
     setToken(null);
     setUser(null);
   }
+
+  // On phones the sections scroll sideways; keep the current one in view.
+  useEffect(() => {
+    document
+      .querySelector('nav [aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [tab, user]);
 
   const llmOk = health?.llm_reachable;
 
@@ -214,7 +223,7 @@ export default function App() {
 
         <nav
           aria-label="Sections"
-          className="overflow-x-auto px-3 pb-3 lg:flex-1 lg:overflow-visible lg:px-3 lg:pb-0"
+          className="no-scrollbar overflow-x-auto px-3 pb-3 lg:flex-1 lg:overflow-visible lg:px-3 lg:pb-0"
         >
           <div className="route">
             {visibleTabs.map((t) => (
@@ -252,13 +261,13 @@ export default function App() {
 
       <main className="min-w-0 flex-1">
         <div className="mx-auto max-w-[68rem] px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
-          <div className="mb-6 lg:hidden">
+          <div className="mb-6 flex flex-wrap items-center gap-x-5 gap-y-1 lg:hidden">
             {status}
-            <PipelineStatus onOpen={() => setTab("activity")} />
+            <PipelineStatus inline onOpen={() => setTab("activity")} />
           </div>
           <div key={activeTab} className="page-enter">
             {activeTab === "search" && <SearchScreen user={user} />}
-            {activeTab === "ask" && <AskScreen />}
+            {activeTab === "ask" && <AskScreen user={user} />}
             {activeTab === "upload" && <UploadScreen />}
             {activeTab === "documents" && <DocumentsScreen />}
             {activeTab === "organize" && <OrganizeScreen />}

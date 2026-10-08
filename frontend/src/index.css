@@ -431,3 +431,11 @@ body {
   background: color-mix(in srgb, var(--color-ink) 30%, transparent);
   box-shadow: none;
 }
+
+/* Horizontal tab strip on phones: scrolls by touch, no scrollbar drawn. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
