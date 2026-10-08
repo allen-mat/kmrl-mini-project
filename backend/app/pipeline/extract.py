@@ -57,6 +57,32 @@ def clean_entities(raw: dict) -> dict:
     return out
 
 
+_ISSUER = r"(?:issued by|sd/-|signed by|from:|approved by)\s*[:,-]?\s*(?:the\s+)?"
+
+
+def ground(entities: dict | None, markdown: str) -> dict | None:
+    """Drop extracted values the document itself doesn't support.
+
+    * dates the text never states — "April and May" came back as
+      2025-04-01 and 2025-05-01;
+    * "addressed to" entries that are really the issuer/signatory — the
+      model listed "General Manager (Operations)" for a notice *issued by*
+      that officer, despite being told not to.
+    """
+    if not entities:
+        return entities
+    from app.pipeline.classify import date_in_text
+
+    out = dict(entities)
+    out["dates"] = [d for d in out.get("dates") or []
+                    if date_in_text(str(d), markdown)]
+    low = markdown.lower()
+    out["addressed_to"] = [
+        a for a in out.get("addressed_to") or []
+        if not re.search(_ISSUER + re.escape(a.lower()), low)]
+    return out
+
+
 def harvest_refs(text: str, limit: int = 10) -> list[str]:
     """Reference codes found anywhere in the text, by pattern — free, and it
     covers the parts of a long document the model never read."""

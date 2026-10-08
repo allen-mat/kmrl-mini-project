@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { downloadFile } from "../api";
+
 // Tiny shared UI atoms, kept together to avoid a components/ sprawl.
 
 // Every screen opens the same way: a Newsreader title set straight on the
@@ -240,5 +243,31 @@ export function Markdown({ text, className = "" }) {
         );
       })}
     </div>
+  );
+}
+
+// A download that sends the sign-in token. A plain <a href download> can't
+// (the browser adds no Authorization header), so with login on every such
+// link saved a 401 error instead of the file.
+export function DownloadButton({ path, filename, title, children }) {
+  const [state, setState] = useState("idle");
+  return (
+    <button
+      type="button"
+      title={state === "error" ? "Download failed, try again" : title}
+      disabled={state === "busy"}
+      onClick={async () => {
+        setState("busy");
+        try {
+          await downloadFile(path, filename);
+          setState("idle");
+        } catch {
+          setState("error");
+        }
+      }}
+      className="btn btn-quiet btn-sm"
+    >
+      {state === "busy" ? "Preparing…" : state === "error" ? "Download failed, retry" : children}
+    </button>
   );
 }

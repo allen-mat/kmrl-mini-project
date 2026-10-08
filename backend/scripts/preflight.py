@@ -116,6 +116,8 @@ def tune_ollama(log_path: Path) -> None:
     else:
         print("   starting Ollama with a capped prompt cache, one model at a time")
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    if log_path.exists() and log_path.stat().st_size > 5_000_000:
+        log_path.write_bytes(b"")           # keep the log from growing forever
     subprocess.Popen([binary, "serve"], env={**os.environ, **OLLAMA_ENV},
                      stdout=open(log_path, "ab"), stderr=subprocess.STDOUT,
                      start_new_session=True)

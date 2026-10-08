@@ -125,8 +125,13 @@ def date_in_text(iso: str, text: str) -> bool:
                   f"{dd} {short}. {y}"]
         if str(y) in t:     # "from 14 October to 16 October 2026"
             forms += [f"{dd} {full}", f"{full} {dd}"]
-    return any(re.search(r"(?<!\d)" + re.escape(f) + r"(?!\d)", t)
-               for f in forms)
+    if any(re.search(r"(?<!\d)" + re.escape(f) + r"(?!\d)", t)
+           for f in forms):
+        return True
+    # first day of a range: "from 4 to 7 September 2026", "4-7 Sept"
+    return str(y) in t and bool(re.search(
+        r"(?<!\d)0?%d\s*(?:to|-|–|and|&)\s*\d{1,2}\s+(?:%s|%s)"
+        % (d, full, short), t))
 
 
 def sees_whole_document(markdown: str) -> bool:

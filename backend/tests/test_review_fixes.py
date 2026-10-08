@@ -124,3 +124,16 @@ def test_effect_notes_flag_only_future_changes():
         "45 days instead of 30 with effect from 01 November 2999.")
     assert ask.effect_notes("effective from 1 October 2001") == ""
     assert ask.effect_notes("no dates here") == ""
+
+
+def test_ground_drops_unstated_dates_and_the_issuer():
+    from app.pipeline import extract
+
+    md = ("Metro services extended until 11:30 PM from 4 to 7 September 2026. "
+          "Failures peaked in April and May. Issued by the General Manager "
+          "(Operations). To: All station controllers")
+    got = extract.ground({"dates": ["2026-09-04", "2025-04-01"],
+                          "addressed_to": ["General Manager (Operations)",
+                                           "All station controllers"]}, md)
+    assert got["dates"] == ["2026-09-04"]
+    assert got["addressed_to"] == ["All station controllers"]

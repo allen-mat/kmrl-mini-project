@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, BASE } from "../api";
-import { ErrorBox, PageHeader, SectionCard, Spinner, StatStrip } from "./ui";
+import { api } from "../api";
+import { ErrorBox, PageHeader, SectionCard, Spinner, StatStrip, DownloadButton } from "./ui";
 
 // Horizontal bar list: one series in jade, sorted by value, each bar
 // direct-labeled with name + count so the chart doubles as its own table.
@@ -144,30 +144,27 @@ export default function InsightsScreen() {
         title="Insights"
         actions={
           <>
-            <a
-              href={`${BASE}/documents/actions.ics`}
-              download
-              className="btn btn-quiet btn-sm"
+            <DownloadButton
+              path="/documents/actions.ics"
+              filename="kmrl_deadlines.ics"
               title="Import extracted deadlines into Outlook or Google Calendar"
             >
               Deadlines (.ics)
-            </a>
-            <a
-              href={`${BASE}/documents/digest.md`}
-              download
-              className="btn btn-quiet btn-sm"
+            </DownloadButton>
+            <DownloadButton
+              path="/documents/digest.md"
+              filename="kmrl_digest.md"
               title="Markdown digest of the last 7 days, per department"
             >
               Weekly digest
-            </a>
+            </DownloadButton>
             {stats.corrected > 0 && (
-              <a
-                href={`${BASE}/documents/corrections/export.jsonl`}
-                download
-                className="btn btn-quiet btn-sm"
+              <DownloadButton
+                path="/documents/corrections/export.jsonl"
+                filename="kmrl_corrections.jsonl"
               >
                 Corrections (JSONL)
-              </a>
+              </DownloadButton>
             )}
           </>
         }

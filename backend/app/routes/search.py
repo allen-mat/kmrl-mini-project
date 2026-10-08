@@ -1,7 +1,7 @@
 """Semantic search across the indexed archive."""
 import time
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from app import store
 from app.pipeline import embed, rank
@@ -20,6 +20,8 @@ def search(q: str = Query(..., description="natural-language query"),
     retrieval /ask uses — not raw vector search. `score` is 0-1,
     higher = better.
     """
+    if not q.strip():
+        raise HTTPException(status_code=422, detail="Type something to search for")
     t0 = time.perf_counter()
     hits = rank.retrieve(q, k=k, department=department, doc_type=doc_type)
 

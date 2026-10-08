@@ -151,8 +151,19 @@ pkill -f "$UI_PATTERN" 2>/dev/null || true
     npm run build --silent -- --outDir "$DIST" >/dev/null && \
     nohup npm run preview -- --outDir "$DIST" --port "$UI_PORT" \
       >/dev/null 2>&1 &)
-sleep 3
-echo "   ok: http://localhost:$UI_PORT"
+# the build runs in the background; say "ok" only once the UI answers
+ui_ready=0
+for i in $(seq 1 90); do
+  if curl -fsS --max-time 1 "http://localhost:$UI_PORT/" >/dev/null 2>&1; then
+    ui_ready=1; break
+  fi
+  sleep 1
+done
+if [ "$ui_ready" -eq 1 ]; then
+  echo "   ok: http://localhost:$UI_PORT"
+else
+  echo "   frontend not answering on :$UI_PORT yet — check: (cd frontend && npm run build)"
+fi
 
 open "http://localhost:$UI_PORT" 2>/dev/null || true
 echo

@@ -116,8 +116,19 @@ echo "== 4/4 Frontend (port 4173) =="
 pkill -f "vite preview" 2>/dev/null || true
 (cd frontend && npm run build --silent >/dev/null && \
     nohup npm run preview >/dev/null 2>&1 &)
-sleep 2
-echo "   ok: http://localhost:4173"
+# the build runs in the background; say "ok" only once the UI answers
+ui_ready=0
+for i in $(seq 1 90); do
+  if curl -fsS --max-time 1 "http://localhost:4173/" >/dev/null 2>&1; then
+    ui_ready=1; break
+  fi
+  sleep 1
+done
+if [ "$ui_ready" -eq 1 ]; then
+  echo "   ok: http://localhost:4173"
+else
+  echo "   frontend not answering on :4173 yet — check: (cd frontend && npm run build)"
+fi
 
 open http://localhost:4173 2>/dev/null || true
 echo

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, BASE } from "../api";
-import { Badge, Mono, Markdown } from "./ui";
+import { api } from "../api";
+import { Badge, Mono, Markdown, DownloadButton } from "./ui";
 
 function LabelEditor({ doc, onSaved }) {
   const [taxonomy, setTaxonomy] = useState(null);
@@ -163,13 +163,12 @@ export default function DocumentDetail({ doc: initialDoc, onBack }) {
             </button>
           )}
           {doc.markdown && (
-            <a
-              href={`${BASE}/documents/${doc.doc_id}/markdown`}
-              download
-              className="btn btn-quiet btn-sm"
+            <DownloadButton
+              path={`/documents/${doc.doc_id}/markdown`}
+              filename={`${(doc.filename || doc.doc_id).replace(/\.[^.]+$/, "")}.md`}
             >
               Download Markdown
-            </a>
+            </DownloadButton>
           )}
         </div>
       </header>

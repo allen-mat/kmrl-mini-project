@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { api, BASE } from "../api";
+import { api } from "../api";
 import DocumentDetail from "./DocumentDetail";
-import { Badge, ErrorBox, PageHeader, Spinner, StatStrip } from "./ui";
+import { Badge, ErrorBox, PageHeader, Spinner, StatStrip, DownloadButton } from "./ui";
 
 export default function DocumentsScreen() {
   const [data, setData] = useState(null);
@@ -65,13 +65,9 @@ export default function DocumentsScreen() {
         title="Documents"
         actions={
           stats?.total > 0 && (
-            <a
-              href={`${BASE}/documents/export.csv`}
-              download
-              className="btn btn-quiet btn-sm"
-            >
+            <DownloadButton path="/documents/export.csv" filename="kmrl_inventory.csv">
               Export inventory (CSV)
-            </a>
+            </DownloadButton>
           )
         }
       >

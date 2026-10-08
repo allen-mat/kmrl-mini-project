@@ -372,6 +372,7 @@ def _phase2(path: Path, doc_id: str, markdown: str, trace: dict) -> dict:
         with activity.stage(doc_id, "summarize", log) as st:
             summary, entities = summarize.summarize_and_extract(
                 markdown, followup=trace, doc_id=doc_id)
+            entities = extract.ground(entities, markdown)
             store.update_enrichment(doc_id, summary, entities)
             _correct_date(doc_id, markdown, entities)
             n_dl = len((entities or {}).get("deadlines") or [])
