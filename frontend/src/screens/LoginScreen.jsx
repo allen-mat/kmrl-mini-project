@@ -38,13 +38,16 @@ export default function LoginScreen({ onLogin }) {
   }
 
   return (
-    <div className="min-h-screen bg-paper font-sans text-ink lg:grid lg:grid-cols-[1.15fr_1fr]">
+    <div className="min-h-screen font-sans text-ink lg:grid lg:grid-cols-[1.15fr_1fr]">
       {/* on phones: name and one line, then straight to the sign-in form */}
-      <section className="flex flex-col justify-between border-b border-line px-6 pt-8 pb-6 sm:px-12 sm:py-10 lg:border-b-0 lg:border-r lg:px-16 lg:py-14">
-        <div className="text-sm text-ink/50">Kochi Metro Rail Limited</div>
+      <section className="glass-rail flex flex-col justify-between border-b border-line px-6 pt-8 pb-6 sm:px-12 sm:py-10 lg:border-b-0 lg:border-r lg:px-16 lg:py-14">
+        <div className="flex items-center gap-3 text-sm text-ink/50">
+          <img src="/favicon.svg" alt="" width="32" height="32" className="logo-mark" />
+          Kochi Metro Rail Limited
+        </div>
 
         <div className="mt-6 sm:my-12 lg:my-0">
-          <h1 className="display text-[52px] text-ink sm:text-[88px]">Docket</h1>
+          <h1 className="display display-glow text-[48px] sm:text-[76px]">Docket</h1>
           <p className="mt-3 max-w-md text-base leading-relaxed text-ink/62 sm:mt-5 sm:text-lg">
             The document archive, searchable by meaning and answerable in plain
             language. Everything runs on this machine.
@@ -76,8 +79,8 @@ export default function LoginScreen({ onLogin }) {
       </section>
 
       <section className="flex items-center px-6 py-8 sm:px-12 sm:py-12 lg:px-16">
-        <div className="w-full max-w-sm">
-          <h2 className="display text-[34px]">Sign in</h2>
+        <div className="panel w-full max-w-sm p-7 sm:p-8">
+          <h2 className="display text-[28px]">Sign in</h2>
           <p className="mt-2 text-sm text-ink/55">
             Use your archive account, or one of the demo accounts below.
           </p>

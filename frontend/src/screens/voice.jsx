@@ -24,6 +24,18 @@ function MicIcon() {
   );
 }
 
+function StopIcon() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+      <rect width="10" height="10" rx="2.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+// Waveform bars: each one is driven by the live input level in tick(),
+// with its own weight so the shape reads as speech rather than a meter.
+const BAR_WEIGHTS = [0.45, 0.75, 1, 0.85, 0.6, 0.9, 0.5];
+
 const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 // The mic takes a moment to come alive after it is granted — longer on
@@ -41,7 +53,7 @@ export function VoiceButton({ onText, onError, disabled }) {
   const [state, setState] = useState("idle");
   const [elapsed, setElapsed] = useState(0);
   const rec = useRef(null);
-  const dot = useRef(null);
+  const bars = useRef(null);
   const cancelled = useRef(false);
 
   useEffect(() => {
@@ -162,10 +174,18 @@ export function VoiceButton({ onText, onError, disabled }) {
         (peak > LIVE_LEVEL || performance.now() - t0 > LIVE_TIMEOUT_MS)
       )
         goLive();
-      if (dot.current) {
-        const level = Math.min(1, rms * 12);
-        dot.current.style.transform = `scale(${1 + level * 1.6})`;
-        dot.current.style.opacity = String(0.55 + level * 0.45);
+      if (bars.current) {
+        const level = Math.min(1, rms * 18);
+        const t = performance.now() / 140;
+        [...bars.current.children].forEach((bar, i) => {
+          // a gentle idle sway so the wave looks alive in a quiet room
+          const wobble = 0.5 + 0.5 * Math.sin(t + i * 1.7);
+          const h = Math.min(
+            1,
+            0.28 + 0.26 * wobble * BAR_WEIGHTS[i] + level * BAR_WEIGHTS[i] * (0.6 + 0.4 * wobble) * 0.6,
+          );
+          bar.style.transform = `scaleY(${h})`;
+        });
       }
       r.frame = requestAnimationFrame(tick);
     };
@@ -185,11 +205,13 @@ export function VoiceButton({ onText, onError, disabled }) {
       <button
         type="button"
         onClick={stop}
-        className="btn btn-quiet btn-sm"
+        className="voice-pill"
+        data-state="starting"
         aria-label="Cancel recording"
       >
-        <span className="h-2 w-2 rounded-full bg-ink/30" />
+        <span className="voice-spin" aria-hidden="true" />
         Starting mic…
+        <span className="voice-x" aria-hidden="true">×</span>
       </button>
     );
   }
@@ -198,28 +220,52 @@ export function VoiceButton({ onText, onError, disabled }) {
       <button
         type="button"
         onClick={stop}
-        className="btn btn-quiet btn-sm"
+        className="voice-pill"
+        data-state="recording"
         aria-label="Stop recording"
+        title="Stop and transcribe"
       >
+        <span className="voice-rec" aria-hidden="true" />
+        <span ref={bars} className="voice-wave" aria-hidden="true">
+          {BAR_WEIGHTS.map((_, i) => (
+            <i key={i} />
+          ))}
+        </span>
+        <span className="tabular-nums">{fmt(elapsed)}</span>
+        <span className="voice-stop">
+          <StopIcon />
+        </span>
         <span
-          ref={dot}
-          className="h-2 w-2 rounded-full bg-danger transition-transform duration-75"
+          className="voice-progress"
+          style={{ transform: `scaleX(${Math.min(1, elapsed / limit)})` }}
+          aria-hidden="true"
         />
-        <span className="tabular-nums">{fmt(elapsed)}</span> Listening · Stop
       </button>
+    );
+  }
+  if (state === "transcribing") {
+    return (
+      <span className="voice-pill" data-state="transcribing" role="status">
+        <span className="voice-wave voice-wave-idle" aria-hidden="true">
+          {BAR_WEIGHTS.slice(0, 5).map((_, i) => (
+            <i key={i} style={{ animationDelay: `${i * 110}ms` }} />
+          ))}
+        </span>
+        <span className="voice-shimmer">Transcribing…</span>
+      </span>
     );
   }
   return (
     <button
       type="button"
       onClick={start}
-      disabled={disabled || state === "transcribing"}
+      disabled={disabled}
       className="btn btn-quiet btn-sm"
       aria-label="Ask by voice"
       title="Ask by voice (transcribed on this machine)"
     >
       <MicIcon />
-      {state === "transcribing" ? "Transcribing…" : "Speak"}
+      Speak
     </button>
   );
 }

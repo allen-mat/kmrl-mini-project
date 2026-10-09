@@ -268,7 +268,7 @@ export default function UploadScreen() {
           <path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
-        <div className="display mt-5 text-[26px] text-ink">
+        <div className="display mt-5 text-[22px] text-ink">
           Drop files here, or choose them
         </div>
         <div className="mt-2 max-w-md text-sm leading-6 text-ink/50">

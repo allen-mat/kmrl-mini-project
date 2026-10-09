@@ -168,7 +168,7 @@ export default function DocumentDetail({ doc: initialDoc, onBack, canEdit = true
       </button>
 
       <header className="mb-8 border-b border-line pb-7">
-        <h2 className="display text-[34px] break-words text-ink sm:text-[40px]">
+        <h2 className="display text-[30px] break-words text-ink sm:text-[34px]">
           {doc.filename}
         </h2>
         <div className="mt-4 flex flex-wrap items-center gap-1.5">

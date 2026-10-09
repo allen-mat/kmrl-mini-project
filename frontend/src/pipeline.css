@@ -1,0 +1,320 @@
+/* ---- pipeline stepper: a short metro line per document ------------------
+   Same visual language as the navigation: stations on a jade track. Done
+   stations fill, the current one pulses, a failed one turns red. */
+.pipeline {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  position: relative;
+}
+.pipe-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  text-align: center;
+}
+.pipe-step::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: -50%;
+  width: 100%;
+  height: 2px;
+  background: color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+.pipe-step:first-child::before {
+  display: none;
+}
+.pipe-step[data-state="done"]::before,
+.pipe-step[data-state="active"]::before,
+.pipe-step[data-state="failed"]::before {
+  background: color-mix(in srgb, var(--color-brand) 55%, transparent);
+}
+.pipe-dot {
+  position: relative;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #141518;
+  border: 2px solid color-mix(in srgb, var(--color-brand) 30%, #141518);
+  transition: background-color 0.25s, border-color 0.25s;
+}
+.pipe-step[data-state="done"] .pipe-dot {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+}
+.pipe-step[data-state="active"] .pipe-dot {
+  border-color: var(--color-accent);
+  background: #141518;
+  animation: pipe-pulse 1.4s ease-in-out infinite;
+}
+.pipe-step[data-state="failed"] .pipe-dot {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+}
+.pipe-step[data-state="skip"] .pipe-dot {
+  border-style: dashed;
+}
+@keyframes pipe-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-accent) 0%, transparent);
+  }
+}
+.pipe-label {
+  font-size: 12px;
+  color: color-mix(in srgb, var(--color-ink) 50%, transparent);
+}
+.pipe-step[data-state="done"] .pipe-label,
+.pipe-step[data-state="active"] .pipe-label {
+  color: var(--color-ink);
+}
+.pipe-step[data-state="active"] .pipe-label {
+  color: var(--color-accent);
+}
+.pipe-time {
+  min-height: 15px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: color-mix(in srgb, var(--color-ink) 45%, transparent);
+}
+.pipe-note {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--color-ink) 38%, transparent);
+}
+
+/* ---- log console -------------------------------------------------------- */
+.logbox {
+  overflow-y: auto;
+  padding: 10px 16px 12px;
+  background: rgb(2 8 7 / 0.55);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.logline {
+  display: grid;
+  grid-template-columns: 4.6rem 5.6rem minmax(0, 1fr);
+  gap: 10px;
+  padding: 1px 0;
+}
+.logsrc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--color-brand) 70%, transparent);
+}
+@media (max-width: 639px) {
+  .logline {
+    grid-template-columns: 4.2rem minmax(0, 1fr);
+  }
+  .logsrc {
+    display: none;
+  }
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 18%, transparent);
+}
+.live-dot[data-busy="true"] {
+  background: var(--color-accent);
+  animation: pipe-pulse 1.4s ease-in-out infinite;
+}
+.live-dot[data-off="true"] {
+  background: color-mix(in srgb, var(--color-ink) 30%, transparent);
+  box-shadow: none;
+}
+
+/* ---- voice input (Ask composer) -----------------------------------------
+   One glass pill that changes with the recorder: a spinner while the mic
+   wakes, then a pulsing rec dot, a live waveform, the timer, a stop key and
+   a hairline showing how much of the time limit is used; then a calm
+   wave while Whisper transcribes. */
+.voice-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1px solid var(--color-line-strong);
+  background: rgb(255 255 255 / 0.05);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--color-ink);
+  white-space: nowrap;
+  cursor: pointer;
+  animation: voice-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
+}
+.voice-pill[data-state="starting"],
+.voice-pill[data-state="transcribing"] {
+  padding-right: 14px;
+  color: color-mix(in srgb, var(--color-ink) 70%, transparent);
+}
+.voice-pill[data-state="transcribing"] {
+  cursor: default;
+}
+.voice-pill[data-state="recording"] {
+  border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--color-danger) 16%, transparent),
+    rgb(255 255 255 / 0.04)
+  );
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 0 0 4px color-mix(in srgb, var(--color-danger) 8%, transparent),
+    0 8px 24px -10px color-mix(in srgb, var(--color-danger) 55%, transparent);
+}
+@keyframes voice-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+.voice-rec {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--color-danger);
+}
+.voice-rec::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-danger);
+  animation: voice-ping 1.3s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes voice-ping {
+  75%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+.voice-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+}
+.voice-wave i {
+  display: block;
+  width: 3px;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #ffd0c9, var(--color-danger));
+  transform: scaleY(0.18);
+  transition: transform 80ms linear;
+}
+.voice-wave-idle i {
+  height: 16px;
+  background: var(--color-brand);
+  animation: voice-bounce 0.9s ease-in-out infinite;
+}
+@keyframes voice-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.voice-stop {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--color-ink);
+  color: #0b0c0e;
+  transition: transform 0.15s;
+}
+.voice-pill:hover .voice-stop {
+  transform: scale(1.08);
+}
+
+.voice-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  transform-origin: left;
+  background: color-mix(in srgb, var(--color-danger) 80%, transparent);
+  transition: transform 0.25s linear;
+}
+
+.voice-spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid rgb(255 255 255 / 0.15);
+  border-top-color: var(--color-brand);
+  animation: voice-rotate 0.8s linear infinite;
+}
+@keyframes voice-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.voice-x {
+  margin-left: 2px;
+  font-size: 16px;
+  line-height: 1;
+  color: color-mix(in srgb, var(--color-ink) 45%, transparent);
+}
+.voice-pill:hover .voice-x {
+  color: var(--color-ink);
+}
+
+.voice-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgb(255 255 255 / 0.45) 0%,
+    #fff 50%,
+    rgb(255 255 255 / 0.45) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: voice-shimmer 1.6s linear infinite;
+}
+@keyframes voice-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}

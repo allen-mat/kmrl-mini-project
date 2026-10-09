@@ -253,7 +253,7 @@ export default function AskScreen({ user }) {
           <div className="flex-1">
             {messages.length === 0 && (
               <div className="py-6">
-                <p className="display text-[26px] text-ink/85">
+                <p className="display text-[22px] text-ink/85">
                   What would you like to know?
                 </p>
                 <div className="mt-6 space-y-2">

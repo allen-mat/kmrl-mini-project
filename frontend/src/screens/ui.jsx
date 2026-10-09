@@ -9,7 +9,7 @@ export function PageHeader({ title, children, actions }) {
   return (
     <header className="mb-8 flex flex-col gap-5 border-b border-line pb-7 md:flex-row md:items-end md:justify-between">
       <div className="max-w-2xl">
-        <h2 className="display text-[40px] text-ink sm:text-[46px]">{title}</h2>
+        <h2 className="display display-glow text-[34px] sm:text-[40px]">{title}</h2>
         {children && (
           <p className="mt-3 text-[15px] leading-relaxed text-ink/60">
             {children}

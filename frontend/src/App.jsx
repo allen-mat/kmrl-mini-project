@@ -67,6 +67,37 @@ const TABS = [
   },
 ];
 
+// Line icons for the sections (Lucide shapes, drawn inline so the app
+// stays offline).
+const ICONS = {
+  search: <><circle cx="11" cy="11" r="7.5" /><path d="m20.5 20.5-4.2-4.2" /></>,
+  ask: <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />,
+  upload: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m17 8-5-5-5 5" /><path d="M12 3v12" /></>,
+  documents: <><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M16 13H8M16 17H8M10 9H8" /></>,
+  organize: <><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /><path d="M8 13h8" /></>,
+  rti: <><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></>,
+  insights: <><path d="M3 3v18h18" /><path d="M18 17V9M13 17V5M8 17v-3" /></>,
+  activity: <path d="M22 12h-4l-3 9L9 3l-3 9H2" />,
+  system: <><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2" /></>,
+};
+
+function NavIcon({ id }) {
+  return (
+    <svg
+      className="nav-ico"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {ICONS[id]}
+    </svg>
+  );
+}
+
 const canSee = (tab, user) =>
   !tab.minRole || (user && ROLE_RANK[user.role] >= ROLE_RANK[tab.minRole]);
 
@@ -75,13 +106,25 @@ const initialTab = () => {
   return TABS.some((t) => t.id === h) ? h : "search";
 };
 
-// Station-sign roundel, the mark of the app.
-function Roundel({ size = 36 }) {
+// The mark: a "D" drawn as a metro loop in jade, its stem a track with
+// one brass station on it, on a dark glass tile.
+function Logo({ size = 36 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true">
-      <circle cx="18" cy="18" r="16" fill="none" stroke="#6fcab6" strokeWidth="3" />
-      <rect x="4" y="15.5" width="28" height="5" rx="1" fill="#6fcab6" />
-      <circle cx="18" cy="18" r="4.5" fill="#0b1614" stroke="#d8b26a" strokeWidth="2" />
+    <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true" className="logo-mark">
+      <defs>
+        <linearGradient id="logo-tile" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#23272b" />
+          <stop offset="1" stopColor="#0e1012" />
+        </linearGradient>
+        <linearGradient id="logo-line" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#a6ecdb" />
+          <stop offset="1" stopColor="#4fb39e" />
+        </linearGradient>
+      </defs>
+      <rect width="36" height="36" rx="10" fill="url(#logo-tile)" />
+      <rect x=".5" y=".5" width="35" height="35" rx="9.5" fill="none" stroke="#fff" strokeOpacity=".12" />
+      <path d="M12.5 9.5h5a8.5 8.5 0 0 1 0 17h-5z" fill="none" stroke="url(#logo-line)" strokeWidth="3" strokeLinejoin="round" />
+      <circle cx="12.5" cy="18" r="3.4" fill="#e8c77f" stroke="#16191c" strokeWidth="2" />
     </svg>
   );
 }
@@ -204,16 +247,18 @@ export default function App() {
 
   return (
     <ActivityProvider enabled={seesActivity}>
-    <div className="min-h-screen bg-paper font-sans text-ink lg:flex">
-      <aside className="border-b border-line bg-paper lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r">
+    <div className="min-h-screen font-sans text-ink lg:flex">
+      <aside className="glass-rail relative z-10 border-b border-line lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-4 lg:px-6 lg:pt-7 lg:pb-8">
           <div className="flex items-center gap-3">
-            <Roundel />
+            <Logo />
             <div>
-              <div className="display text-[26px] leading-none text-ink">
+              <div className="text-[21px] font-semibold leading-none tracking-[-0.03em] text-ink">
                 Docket
               </div>
-              <div className="mt-1 text-xs text-ink/45">Kochi Metro Rail</div>
+              <div className="mt-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-ink/40">
+                Kochi Metro Rail
+              </div>
             </div>
           </div>
           <button onClick={signOut} className="btn btn-quiet btn-sm lg:hidden">
@@ -234,7 +279,7 @@ export default function App() {
                 title={t.note}
                 className="station"
               >
-                <span className="stop" aria-hidden="true" />
+                <NavIcon id={t.id} />
                 {t.label}
               </button>
             ))}
