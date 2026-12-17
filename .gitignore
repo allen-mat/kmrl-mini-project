@@ -44,3 +44,4 @@ frontend/dist-qwen3/
 # Runtime secrets and logs (token-signing key must never be committed)
 data/.auth_secret
 data/*.log
+
