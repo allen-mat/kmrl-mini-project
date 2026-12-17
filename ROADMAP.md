@@ -1,6 +1,7 @@
 # KMRL Document Intelligence — Roadmap & Task Breakdown
 
-A shared plan for a **4-person team** over **6–8 weeks**, built step by step. Nobody needs prior ML experience — the architecture is already
+A shared plan for a **4-person team** over **6–8 weeks**, built step by step.
+Nobody needs prior ML experience — the architecture is already
 decided; this is about building, learning, and integrating piece by piece.
 
 ---
