@@ -1,0 +1,34 @@
+# KMRL Document Intelligence
+
+## Overview
+KMRL Document Intelligence is a local-first document
+intelligence system designed for Kochi Metro Rail Limited.
+
+It aims to simplify document management through
+AI-powered processing and retrieval.
+
+## Key Features
+
+- Document Normalization: Converts different document
+  formats into Markdown.
+- Document Classification: Automatically categorizes
+  documents using AI.
+- Intelligent Summarization: Uses local LLMs to
+  generate document summaries.
+- Semantic Search: Retrieves relevant information
+  using embeddings and cosine similarity.
+- LoRA Fine-tuning: Explores domain-specific model
+  adaptation.
+
+## Objectives
+
+- Improve document accessibility.
+- Reduce manual document classification.
+- Enable efficient information retrieval.
+- Support local-first AI processing.
+
+## Project Type
+Academic Mini Project
+
+## Organization
+Kochi Metro Rail Limited (KMRL)
